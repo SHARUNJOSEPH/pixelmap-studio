@@ -1,0 +1,42 @@
+{
+  "name": "pixelmap-studio",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "preview": "vite preview",
+    "build": "tsc -b && vite build",
+    "test": "vitest run",
+    "lint": "eslint .",
+    "typecheck": "tsc -b --pretty false",
+    "performance:bundle": "node scripts/verify-bundle-budget.mjs",
+    "release:check": "npm run lint && npm run typecheck && npm test -- --run && npm run build && npm run performance:bundle",
+    "tauri:dev": "tauri dev",
+    "tauri:build": "npm run native:preflight && tauri build",
+    "native:preflight": "node scripts/native-preflight.mjs",
+    "native:verify": "node scripts/verify-native-build.mjs",
+    "native:benchmark": "node scripts/benchmark-native-startup.mjs"
+  },
+  "dependencies": {
+    "@vitejs/plugin-react": "latest",
+    "react": "latest",
+    "react-dom": "latest",
+    "three": "^0.187.0",
+    "typescript": "latest",
+    "vite": "latest"
+  },
+  "devDependencies": {
+    "@eslint/js": "latest",
+    "@tauri-apps/cli": "^2.13.0",
+    "@types/react": "latest",
+    "@types/react-dom": "latest",
+    "@types/three": "^0.187.0",
+    "eslint": "latest",
+    "eslint-plugin-react-hooks": "latest",
+    "eslint-plugin-react-refresh": "latest",
+    "jsdom": "latest",
+    "typescript-eslint": "latest",
+    "vitest": "latest"
+  }
+}

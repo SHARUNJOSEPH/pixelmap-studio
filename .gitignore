@@ -1,0 +1,23 @@
+# Dependencies and build output
+node_modules/
+dist/
+src-tauri/target/
+
+# TypeScript incremental build info
+*.tsbuildinfo
+
+# Local tooling state
+.superpowers/
+.playwright-mcp/
+.claude/settings.local.json
+
+# Editor / OS
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Env and secrets
+.env
+.env.*
+*.local
