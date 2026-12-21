@@ -58,6 +58,39 @@ describe('AccountPanel', () => {
     expect(loadStudioProfile().companyName).toBe('')
   })
 
+  it('opens the creator About popover from the "!" button in the account header', async () => {
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+
+    act(() => {
+      root.render(<AccountPanel onClose={() => undefined} />)
+    })
+
+    const aboutBtn = container.querySelector('.account-about-btn') as HTMLButtonElement
+    expect(aboutBtn).not.toBeNull()
+    expect(aboutBtn.textContent).toBe('!')
+    expect(container.querySelector('.account-about-popover')).toBeNull()
+
+    act(() => {
+      aboutBtn.click()
+    })
+    const popover = container.querySelector('.account-about-popover') as HTMLElement
+    expect(popover).not.toBeNull()
+    expect(popover.textContent).toContain('PixelMap Studio')
+    expect(popover.textContent).toContain('0.1.0')
+    expect(popover.textContent).toContain('SHARUNJOSEPH')
+
+    act(() => {
+      aboutBtn.click()
+    })
+    expect(container.querySelector('.account-about-popover')).toBeNull()
+
+    act(() => {
+      root.unmount()
+    })
+  })
+
   it('unlocks mediaPro branding only for @mediaproav.com email and persists studio & AI settings locally', async () => {
     const onStudioProfileChange = vi.fn()
     const onAiConfigChange = vi.fn()

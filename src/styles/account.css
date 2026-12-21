@@ -75,6 +75,103 @@
   color: #ffffff;
 }
 
+.account-drawer-header-actions {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+
+.account-about-btn {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: 7px;
+  border: 1px solid #24464e;
+  background: #12242b;
+  color: #9be8e0;
+  font-size: 15px;
+  font-weight: 800;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.account-about-btn:hover,
+.account-about-btn[aria-expanded="true"] {
+  border-color: #70d9d0;
+  color: #ffffff;
+  background: #16333c;
+}
+
+.account-about-popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 5;
+  width: 240px;
+  padding: 12px 14px;
+  border-radius: 9px;
+  border: 1px solid #2b545f;
+  background: #0c181e;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
+  color: #e8f1f4;
+}
+
+.account-about-kicker {
+  margin: 0 0 2px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #70d9d0;
+}
+
+.account-about-name {
+  display: block;
+  font-size: 14px;
+  color: #eef7f9;
+}
+
+.account-about-facts {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 10px 0 0;
+  padding: 0;
+}
+
+.account-about-facts > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 11.5px;
+}
+
+.account-about-facts dt {
+  color: #93aeb6;
+}
+
+.account-about-facts dd {
+  margin: 0;
+  color: #e8f1f4;
+  text-align: right;
+  word-break: break-word;
+}
+
+.account-about-facts a {
+  color: #70d9d0;
+}
+
+.account-about-note {
+  margin: 10px 0 0;
+  padding-top: 8px;
+  border-top: 1px solid #1e3a42;
+  font-size: 11px;
+  line-height: 1.4;
+  color: #8fb0b9;
+}
+
 .account-status-banner {
   display: flex;
   flex-direction: column;

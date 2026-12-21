@@ -6,6 +6,7 @@ import { discoverHttpMcpTools } from '../../domain/ai/mcp-client'
 import type { ProjectDocument } from '../../domain/project/project-commands'
 import { readImageFileAsDataUrl } from '../documents/document-asset-helpers'
 import type { LengthUnit } from '../pixel-map/pixel-map-appearance'
+import { PIXELMAP_APP_VERSION } from '../../infrastructure/platform/analytics'
 import { ExternalConnectSection } from './ExternalConnectSection'
 import {
   AI_PROVIDER_PRESETS,
@@ -71,7 +72,9 @@ export function AccountPanel({
   const [scanningLocal, setScanningLocal] = useState(false)
   const [scanSummary, setScanSummary] = useState<LocalScanSummary | undefined>()
   const [applyingProject, setApplyingProject] = useState(false)
+  const [showAbout, setShowAbout] = useState(false)
   const logoInputRef = useRef<HTMLInputElement>(null)
+  const aboutRef = useRef<HTMLDivElement>(null)
 
   const aiStatus = getAiConnectionStatus(draftAi)
   const mcpStatus = getMcpConnectionStatus(draftMcp)
@@ -84,11 +87,27 @@ export function AccountPanel({
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose()
+      if (event.key !== 'Escape') return
+      if (showAbout) {
+        setShowAbout(false)
+        return
+      }
+      onClose()
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [onClose])
+  }, [onClose, showAbout])
+
+  useEffect(() => {
+    if (!showAbout) return
+    const onPointerDown = (event: MouseEvent) => {
+      if (aboutRef.current && !aboutRef.current.contains(event.target as Node)) {
+        setShowAbout(false)
+      }
+    }
+    document.addEventListener('mousedown', onPointerDown)
+    return () => document.removeEventListener('mousedown', onPointerDown)
+  }, [showAbout])
 
   function updateProfileField<K extends keyof StudioProfile>(key: K, value: StudioProfile[K]) {
     setProfileNotice(undefined)
@@ -403,14 +422,51 @@ export function AccountPanel({
               <h2 id="account-title">Account and AI access</h2>
             </div>
           </div>
-          <button
-            type="button"
-            className="account-drawer-close"
-            onClick={onClose}
-            aria-label="Close account panel"
-          >
-            ×
-          </button>
+          <div className="account-drawer-header-actions" ref={aboutRef}>
+            <button
+              type="button"
+              className="account-about-btn"
+              aria-label="About PixelMap Studio"
+              aria-expanded={showAbout}
+              aria-haspopup="dialog"
+              onClick={() => setShowAbout((open) => !open)}
+            >
+              !
+            </button>
+            <button
+              type="button"
+              className="account-drawer-close"
+              onClick={onClose}
+              aria-label="Close account panel"
+            >
+              ×
+            </button>
+            {showAbout && (
+              <div className="account-about-popover" role="dialog" aria-label="About PixelMap Studio">
+                <p className="account-about-kicker">About</p>
+                <strong className="account-about-name">PixelMap Studio</strong>
+                <dl className="account-about-facts">
+                  <div>
+                    <dt>Version</dt>
+                    <dd>{PIXELMAP_APP_VERSION}</dd>
+                  </div>
+                  <div>
+                    <dt>Creator</dt>
+                    <dd>SHARUNJOSEPH</dd>
+                  </div>
+                  <div>
+                    <dt>Source</dt>
+                    <dd>
+                      <a href="https://github.com/SHARUNJOSEPH/pixelmap-studio" target="_blank" rel="noreferrer">
+                        SHARUNJOSEPH/pixelmap-studio
+                      </a>
+                    </dd>
+                  </div>
+                </dl>
+                <p className="account-about-note">Local-first LED planning workspace. Projects stay on this device.</p>
+              </div>
+            )}
+          </div>
         </div>
 
         <div className="account-status-banner">
