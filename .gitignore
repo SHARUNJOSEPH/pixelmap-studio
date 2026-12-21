@@ -10,6 +10,7 @@ src-tauri/target/
 .superpowers/
 .playwright-mcp/
 .claude/settings.local.json
+.claude/worktrees/
 
 # Editor / OS
 .DS_Store
