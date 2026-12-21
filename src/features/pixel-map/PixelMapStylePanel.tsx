@@ -123,7 +123,8 @@ export function PixelMapStylePanel({
                 {PIXEL_MAP_COLOR_PROFILES.map((profile) => {
                   const isActive =
                     appearance.color1.toLowerCase() === profile.color1.toLowerCase() &&
-                    (appearance.isColor2Brighter ? deriveCompanionTileColor(appearance.color1) : appearance.color2).toLowerCase() === profile.color2.toLowerCase()
+                    (appearance.isColor2Brighter ||
+                      appearance.color2.toLowerCase() === profile.color2.toLowerCase())
                   return (
                     <button
                       key={profile.id}

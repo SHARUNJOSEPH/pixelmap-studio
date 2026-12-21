@@ -13,6 +13,7 @@ export type DrawingToolSettings = {
   width: number
   arrowStart: boolean
   arrowEnd: boolean
+  autoPortColor?: boolean
 }
 
 export type TopologyRoutingMode = 'auto-port' | 'row-per-port' | 'panels-per-chain' | 'custom-port'
@@ -48,6 +49,7 @@ type PixelMapTopologyToolsProps = {
   enforcePortLimit?: boolean
   onEnforcePortLimitChange?: (enforce: boolean) => void
   portSelectionCapacity?: TileSelectionCapacity | null
+  previewCapacity?: TileSelectionCapacity | null
   portLimitWarning?: string
   onClearTargetPort?: (port: number, processorIndex?: number) => void
   onClearSelection?: () => void
@@ -78,6 +80,7 @@ export function PixelMapTopologyTools({
   enforcePortLimit = true,
   onEnforcePortLimitChange,
   portSelectionCapacity = null,
+  previewCapacity = null,
   portLimitWarning,
   onClearTargetPort,
   onClearSelection,
@@ -89,13 +92,23 @@ export function PixelMapTopologyTools({
   const portOptionsCount = Math.max(1, effectivePortOptions)
   const routedByKey = new Map(smartSummary.map((item) => [`${item.processorIndex ?? 1}:${item.portNumber}`, item]))
   const currentTargetRouted = routedByKey.get(`${targetProcessorIndex}:${targetPort}`)
+  const hasPreview = Boolean(previewCapacity && previewCapacity.panelCount > 0)
   const hasActiveSelection = Boolean(portSelectionCapacity && portSelectionCapacity.panelCount > 0)
-  const displayPanels = hasActiveSelection ? portSelectionCapacity!.panelCount : (currentTargetRouted?.panelCount ?? 0)
-  const displayPixels = hasActiveSelection ? portSelectionCapacity!.totalPixels : (currentTargetRouted?.pixels ?? 0)
+  const displayPanels = hasPreview
+    ? previewCapacity!.panelCount
+    : hasActiveSelection
+      ? portSelectionCapacity!.panelCount
+      : (currentTargetRouted?.panelCount ?? 0)
+  const displayPixels = hasPreview
+    ? previewCapacity!.totalPixels
+    : hasActiveSelection
+      ? portSelectionCapacity!.totalPixels
+      : (currentTargetRouted?.pixels ?? 0)
   const displayPct = effectivePortPxCap > 0 ? Math.round((displayPixels / effectivePortPxCap) * 100) : 0
   const displayRemainingPx = effectivePortPxCap > 0 ? effectivePortPxCap - displayPixels : 0
   const colorSeed = (targetProcessorIndex - 1) * 8 + (Math.max(1, targetPort) - 1)
   const targetPortColor = TOPOLOGY_PORT_COLORS[colorSeed % TOPOLOGY_PORT_COLORS.length]
+  const autoPortColor = drawing.autoPortColor !== false
   const meterClass = displayPct > 100 ? 'port-meter-fill is-over' : displayPct >= 85 ? 'port-meter-fill is-warn' : 'port-meter-fill'
 
   const procMaxPx = activeProcUnit?.effectiveMaximumPixels ?? 0
@@ -124,8 +137,8 @@ export function PixelMapTopologyTools({
             Line Color
             <input
               type="color"
-              value={drawing.color}
-              onChange={(event) => onDrawingChange({ ...drawing, color: event.target.value })}
+              value={autoPortColor ? targetPortColor : drawing.color}
+              onChange={(event) => onDrawingChange({ ...drawing, color: event.target.value, autoPortColor: false })}
             />
           </label>
           <label>
@@ -138,6 +151,14 @@ export function PixelMapTopologyTools({
             />
           </label>
         </div>
+        <label className="style-checkbox">
+          <input
+            type="checkbox"
+            checked={autoPortColor}
+            onChange={(event) => onDrawingChange({ ...drawing, autoPortColor: event.target.checked })}
+          />
+          <span>Auto-color cables by selected port</span>
+        </label>
         <div className="style-two-col">
           <button
             type="button"
@@ -164,6 +185,170 @@ export function PixelMapTopologyTools({
         </div>
         </div>
       </details>
+
+      {onTargetPortChange && (
+        <div className="adv-custom-port-box" aria-label="Custom port cabling setup">
+          <div className="adv-port-box-header">
+            <div>
+              <strong>Manual Port Patch</strong>
+              <small className="style-hint">
+                {drawing.drawMode
+                  ? `Click & drag along tiles (stops when released) · Click a single tile to jump individually without touching tiles between · ← ↑ ↓ → / Backspace`
+                  : `Click & Ctrl+click start/end tiles (or drag box) for ${isMultiProc ? `P${targetProcessorIndex}·Port ${targetPort}` : `Port ${targetPort}`}`}
+              </small>
+            </div>
+            <div className="adv-quick-draw-actions">
+              <button
+                type="button"
+                className={drawing.drawMode ? 'toggle-pill is-on' : 'toggle-pill'}
+                onClick={() => onDrawingChange({ ...drawing, drawMode: !drawing.drawMode })}
+                title="Switch between manual cable drawing and tile selection"
+              >
+                {drawing.drawMode ? 'Drawing' : 'Selecting'}
+              </button>
+              <button type="button" className="toggle-pill" disabled={!canUndo} onClick={onUndo} title="Undo last cable segment">
+                Undo
+              </button>
+            </div>
+          </div>
+
+          {isMultiProc && onTargetProcessorChange && (
+            <label>
+              Target Processor
+              <select
+                aria-label="Target processor for cabling"
+                value={targetProcessorIndex}
+                onChange={(event) => onTargetProcessorChange(Number(event.target.value))}
+              >
+                {rigUnits.map((unit) => {
+                  const unitUsed = smartSummary
+                    .filter((item) => (item.processorIndex ?? 1) === unit.index)
+                    .reduce((sum, item) => sum + item.pixels, 0)
+                  const unitPct = unit.effectiveMaximumPixels > 0 ? Math.round((unitUsed / unit.effectiveMaximumPixels) * 100) : 0
+                  return (
+                    <option key={unit.index} value={unit.index}>
+                      {unit.name} ({unitPct}% used · {unit.activePorts}p)
+                    </option>
+                  )
+                })}
+              </select>
+            </label>
+          )}
+
+          <div className="adv-port-matrix" role="group" aria-label="Select processor port">
+            {Array.from({ length: portOptionsCount }, (_, idx) => idx + 1).map((portNum) => {
+              const existing = routedByKey.get(`${targetProcessorIndex}:${portNum}`)
+              const portPct = existing && effectivePortPxCap > 0
+                ? Math.round((existing.pixels / effectivePortPxCap) * 100)
+                : 0
+              const chipColor = TOPOLOGY_PORT_COLORS[((targetProcessorIndex - 1) * 8 + (portNum - 1)) % TOPOLOGY_PORT_COLORS.length]
+              const isSelected = portNum === targetPort
+              return (
+                <button
+                  key={portNum}
+                  type="button"
+                  className={isSelected ? 'adv-port-chip is-selected' : existing ? 'adv-port-chip is-used' : 'adv-port-chip'}
+                  onClick={() => onTargetPortChange(portNum)}
+                  aria-pressed={isSelected}
+                  title={`Port ${portNum}${existing ? `: ${existing.panelCount} panels · ${existing.pixels.toLocaleString()} px (${portPct}%)` : ' (Free)'}`}
+                >
+                  <span className="smart-port-dot" style={{ backgroundColor: chipColor }} aria-hidden="true" />
+                  <span>P{portNum}</span>
+                  {existing && <small>{portPct}%</small>}
+                </button>
+              )
+            })}
+          </div>
+
+          <div className="adv-custom-port-row">
+            <label className="adv-port-select-label">
+              <span>
+                <span className="smart-port-dot" style={{ backgroundColor: targetPortColor }} aria-hidden="true" />
+                {' '}Target Port
+              </span>
+              <select
+                aria-label="Target port for cabling"
+                value={targetPort}
+                onChange={(event) => onTargetPortChange(Number(event.target.value))}
+              >
+                {Array.from({ length: portOptionsCount }, (_, idx) => idx + 1).map((portNum) => {
+                  const existing = routedByKey.get(`${targetProcessorIndex}:${portNum}`)
+                  const portPct = existing && effectivePortPxCap > 0
+                    ? Math.round((existing.pixels / effectivePortPxCap) * 100)
+                    : 0
+                  return (
+                    <option key={portNum} value={portNum}>
+                      {isMultiProc ? `P${targetProcessorIndex}·Port ${portNum}` : `Port ${portNum}`}{existing ? ` (${existing.panelCount}p · ${portPct}%)` : ' (Free)'}
+                    </option>
+                  )
+                })}
+              </select>
+            </label>
+            {currentTargetRouted && onClearTargetPort && (
+              <button
+                type="button"
+                className="toggle-pill is-danger"
+                onClick={() => onClearTargetPort(targetPort, targetProcessorIndex)}
+              >
+                Clear {isMultiProc ? `P${targetProcessorIndex}·P${targetPort}` : `Port ${targetPort}`}
+              </button>
+            )}
+          </div>
+
+          {onEnforcePortLimitChange && (
+            <label className="style-checkbox">
+              <input
+                type="checkbox"
+                checked={enforcePortLimit}
+                onChange={(event) => onEnforcePortLimitChange(event.target.checked)}
+              />
+              <span>Enforce port limit ({effectivePortPxCap > 0 ? `${effectivePortPxCap.toLocaleString()} px/port` : 'unconfigured'})</span>
+            </label>
+          )}
+
+          <div className="port-meter-box" aria-label="Real-time selected port capacity" aria-live="polite">
+            <div className="port-meter-head">
+              <span>
+                {hasPreview
+                  ? `Drawing → ${isMultiProc ? `P${targetProcessorIndex}·Port ${targetPort}` : `Port ${targetPort}`}`
+                  : hasActiveSelection
+                    ? `Selected → ${isMultiProc ? `P${targetProcessorIndex}·Port ${targetPort}` : `Port ${targetPort}`}`
+                    : `${isMultiProc ? `P${targetProcessorIndex}·Port ${targetPort}` : `Port ${targetPort}`} ${currentTargetRouted ? 'Routed' : 'Ready'}`}
+              </span>
+              <strong>{displayPanels} {displayPanels === 1 ? 'panel' : 'panels'} · {displayPct}%</strong>
+            </div>
+            <div className="port-meter-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(100, displayPct)}>
+              <div className={meterClass} style={{ width: `${Math.min(100, Math.max(0, displayPct))}%` }} />
+            </div>
+            <div className="port-meter-meta">
+              <span>{displayPixels.toLocaleString()} / {effectivePortPxCap.toLocaleString()} px</span>
+              <span>
+                {(() => {
+                  if (displayRemainingPx < 0) return `Over by ${Math.abs(displayRemainingPx).toLocaleString()} px`
+                  const capSource = previewCapacity ?? portSelectionCapacity
+                  const estPanels = capSource ? Math.floor(displayRemainingPx / capSource.singlePanelPixels) : 0
+                  return `${displayRemainingPx.toLocaleString()} px free (~${estPanels} ${estPanels === 1 ? 'panel' : 'panels'})`
+                })()}
+              </span>
+            </div>
+            {procMaxPx > 0 && (isMultiProc || targetProcOtherPortsPixels > 0) && (
+              <div className="port-meter-meta">
+                <span>{activeProcUnit?.name ?? `Processor ${targetProcessorIndex}`} total:</span>
+                <strong>{procTotalUsedWithSelection.toLocaleString()} / {procMaxPx.toLocaleString()} px ({procTotalPct}%)</strong>
+              </div>
+            )}
+            {hasActiveSelection && onClearSelection && (
+              <button type="button" className="toggle-pill" onClick={onClearSelection}>
+                Clear tile selection
+              </button>
+            )}
+          </div>
+
+          {portLimitWarning && (
+            <p className="pixel-map-warning" role="alert">{portLimitWarning}</p>
+          )}
+        </div>
+      )}
 
       <div className="style-group">
         <strong>Topology Presets</strong>
@@ -196,118 +381,6 @@ export function PixelMapTopologyTools({
               <option value="sequential">Sequential overflow (fill P1 → P2)</option>
             </select>
           </label>
-        )}
-
-        {smartMode === 'custom-port' && onTargetPortChange && (
-          <div className="adv-custom-port-box" aria-label="Custom port cabling setup">
-            {isMultiProc && onTargetProcessorChange && (
-              <label>
-                Target Processor
-                <select
-                  aria-label="Target processor for cabling"
-                  value={targetProcessorIndex}
-                  onChange={(event) => onTargetProcessorChange(Number(event.target.value))}
-                >
-                  {rigUnits.map((unit) => {
-                    const unitUsed = smartSummary
-                      .filter((item) => (item.processorIndex ?? 1) === unit.index)
-                      .reduce((sum, item) => sum + item.pixels, 0)
-                    const unitPct = unit.effectiveMaximumPixels > 0 ? Math.round((unitUsed / unit.effectiveMaximumPixels) * 100) : 0
-                    return (
-                      <option key={unit.index} value={unit.index}>
-                        {unit.name} ({unitPct}% used · {unit.activePorts}p)
-                      </option>
-                    )
-                  })}
-                </select>
-              </label>
-            )}
-
-            <div className="adv-custom-port-row">
-              <label className="adv-port-select-label">
-                <span>
-                  <span className="smart-port-dot" style={{ backgroundColor: targetPortColor }} aria-hidden="true" />
-                  {' '}Target Port
-                </span>
-                <select
-                  aria-label="Target port for cabling"
-                  value={targetPort}
-                  onChange={(event) => onTargetPortChange(Number(event.target.value))}
-                >
-                  {Array.from({ length: portOptionsCount }, (_, idx) => idx + 1).map((portNum) => {
-                    const existing = routedByKey.get(`${targetProcessorIndex}:${portNum}`)
-                    const portPct = existing && effectivePortPxCap > 0
-                      ? Math.round((existing.pixels / effectivePortPxCap) * 100)
-                      : 0
-                    return (
-                      <option key={portNum} value={portNum}>
-                        {isMultiProc ? `P${targetProcessorIndex}·Port ${portNum}` : `Port ${portNum}`}{existing ? ` (${existing.panelCount}p · ${portPct}%)` : ' (Free)'}
-                      </option>
-                    )
-                  })}
-                </select>
-              </label>
-              {currentTargetRouted && onClearTargetPort && (
-                <button
-                  type="button"
-                  className="toggle-pill is-danger"
-                  onClick={() => onClearTargetPort(targetPort, targetProcessorIndex)}
-                >
-                  Clear {isMultiProc ? `P${targetProcessorIndex}·P${targetPort}` : `Port ${targetPort}`}
-                </button>
-              )}
-            </div>
-
-            {onEnforcePortLimitChange && (
-              <label className="style-checkbox">
-                <input
-                  type="checkbox"
-                  checked={enforcePortLimit}
-                  onChange={(event) => onEnforcePortLimitChange(event.target.checked)}
-                />
-                <span>Enforce port &amp; processor limit ({effectivePortPxCap > 0 ? `${effectivePortPxCap.toLocaleString()} px/p` : 'unconfigured'})</span>
-              </label>
-            )}
-
-            <div className="port-meter-box" aria-label="Real-time selected port capacity" aria-live="polite">
-              <div className="port-meter-head">
-                <span>
-                  {hasActiveSelection
-                    ? `Selected → ${isMultiProc ? `P${targetProcessorIndex}·Port ${targetPort}` : `Port ${targetPort}`}`
-                    : `${isMultiProc ? `P${targetProcessorIndex}·Port ${targetPort}` : `Port ${targetPort}`} ${currentTargetRouted ? 'Routed' : 'Ready'}`}
-                </span>
-                <strong>{displayPanels} {displayPanels === 1 ? 'panel' : 'panels'} · {displayPct}%</strong>
-              </div>
-              <div className="port-meter-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(100, displayPct)}>
-                <div className={meterClass} style={{ width: `${Math.min(100, Math.max(0, displayPct))}%` }} />
-              </div>
-              <div className="port-meter-meta">
-                <span>{displayPixels.toLocaleString()} / {effectivePortPxCap.toLocaleString()} px</span>
-                <span>
-                  {(() => {
-                    if (displayRemainingPx < 0) return `Over by ${Math.abs(displayRemainingPx).toLocaleString()} px`
-                    const estPanels = portSelectionCapacity ? Math.floor(displayRemainingPx / portSelectionCapacity.singlePanelPixels) : 0
-                    return `${displayRemainingPx.toLocaleString()} px free (~${estPanels} ${estPanels === 1 ? 'panel' : 'panels'})`
-                  })()}
-                </span>
-              </div>
-              {procMaxPx > 0 && (isMultiProc || targetProcOtherPortsPixels > 0) && (
-                <div className="port-meter-meta">
-                  <span>{activeProcUnit?.name ?? `Processor ${targetProcessorIndex}`} total:</span>
-                  <strong>{procTotalUsedWithSelection.toLocaleString()} / {procMaxPx.toLocaleString()} px ({procTotalPct}%)</strong>
-                </div>
-              )}
-              {hasActiveSelection && onClearSelection && (
-                <button type="button" className="toggle-pill" onClick={onClearSelection}>
-                  Clear tile selection
-                </button>
-              )}
-            </div>
-
-            {portLimitWarning && (
-              <p className="pixel-map-warning" role="alert">{portLimitWarning}</p>
-            )}
-          </div>
         )}
 
         <p className="style-hint">

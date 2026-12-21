@@ -1,7 +1,8 @@
 import { addProfileSnapshot, createEmptyProject, type PixelMapSettings, type ProjectDocument, type ProjectScreen, updateProjectPixelMap, upsertProjectScreen } from '../../domain/project/project-commands'
 import type { HardwareProfile } from '../../domain/led/profile-types'
 import type { ProjectReport } from '../../domain/documents/project-document'
-import { updateProjectReport } from '../../domain/documents/project-document'
+import type { ProjectDrawingPack } from '../../domain/documents/drawing-pack'
+import { updateProjectDrawingPack, updateProjectReport } from '../../domain/documents/project-document'
 import { createRecentProject } from './recent-projects'
 import { sortRecentProjects, type RecentProject } from './recent-projects'
 import type { ProjectStorage } from './indexeddb-storage'
@@ -116,6 +117,13 @@ export async function saveProjectProfileSnapshot(storage: ProjectStorage, projec
 
 export async function saveProjectReport(storage: ProjectStorage, projectId: string, source: ProjectDocument, report: ProjectReport, savedAt: string): Promise<ProjectDocument> {
   const project = updateProjectReport(source, report, savedAt)
+  await storage.saveFile({ kind: 'file', projectId, savedAt, project: structuredClone(project) })
+  await storage.saveRecent(createRecentProject(projectId, project, savedAt))
+  return project
+}
+
+export async function saveProjectDrawingPack(storage: ProjectStorage, projectId: string, source: ProjectDocument, pack: ProjectDrawingPack, savedAt: string): Promise<ProjectDocument> {
+  const project = updateProjectDrawingPack(source, pack, savedAt)
   await storage.saveFile({ kind: 'file', projectId, savedAt, project: structuredClone(project) })
   await storage.saveRecent(createRecentProject(projectId, project, savedAt))
   return project

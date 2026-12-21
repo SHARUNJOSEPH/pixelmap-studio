@@ -3,6 +3,7 @@ import { AppShell } from './AppShell'
 import { createBrowserProjectStorage } from '../infrastructure/storage/browser-storage'
 import { loadRecentProjects } from '../infrastructure/storage/project-lifecycle'
 import { createPerformanceMonitor, defaultPerformanceBudgets } from '../infrastructure/platform/performance-monitor'
+import { initAnalytics } from '../infrastructure/platform/analytics'
 import { useEffect, useState } from 'react'
 import type { RecentProject } from '../infrastructure/storage/recent-projects'
 import '../styles/tokens.css'
@@ -24,6 +25,7 @@ function Bootstrap() {
   const [recentProjects, setRecentProjects] = useState<Awaited<ReturnType<typeof loadRecentProjects>>>(readLocalRecentProjects)
   useEffect(() => {
     let active = true
+    initAnalytics()
     performanceMonitor.measureAsync(defaultPerformanceBudgets.homeColdStart, () => loadRecentProjects(createBrowserProjectStorage())).then(({ value, event }) => {
       if (active) setRecentProjects(value)
       document.documentElement.dataset.homeColdStartMs = event.durationMs.toFixed(1)

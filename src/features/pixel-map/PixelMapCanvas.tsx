@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react'
 import { buildPixelMapCanvasModel } from './pixel-map-canvas-model'
 import {
+  appendOrthogonalTilePath,
+  collapseTilePathToLines,
   createDefaultAppearance,
   expandSelectionGridKeys,
   formatUnitValue,
@@ -9,6 +11,7 @@ import {
   renderPixelMapBaseCanvas,
   renderPixelMapOverlayCanvas,
   type DrawnLine,
+  type GridCellCoord,
   type LengthUnit,
   type PixelMapAppearance,
   type SelectionGrid,
@@ -34,6 +37,14 @@ type PixelMapCanvasProps = {
   exportName?: string
   lines?: DrawnLine[]
   onAddLine?: (line: DrawnLine) => void
+  onAddLines?: (lines: DrawnLine[]) => void
+  onPreviewLineChange?: (line: DrawnLine | null) => void
+  onPreviewLinesChange?: (lines: DrawnLine[]) => void
+  onCanvasClickCell?: (cell: { col: number; row: number; x: number; y: number }) => void
+  onArrowStep?: (dx: number, dy: number) => void
+  onStepBack?: () => void
+  activeCursor?: { col: number; row: number; color?: string } | null
+  previewHasConflict?: boolean
   drawing?: DrawingToolSettings
   selection?: SelectionGrid | null
   onSelectionChange?: (selection: SelectionGrid | null) => void
@@ -73,6 +84,14 @@ export function PixelMapCanvas({
   exportName,
   lines = [],
   onAddLine,
+  onAddLines,
+  onPreviewLineChange,
+  onPreviewLinesChange,
+  onCanvasClickCell,
+  onArrowStep,
+  onStepBack,
+  activeCursor = null,
+  previewHasConflict = false,
   drawing = defaultDrawing,
   selection = null,
   onSelectionChange,
@@ -101,12 +120,19 @@ export function PixelMapCanvas({
   const [zoom, setZoom] = useState(1)
   const [autoFit, setAutoFit] = useState(true)
   const [hoveredCell, setHoveredCell] = useState<{ row: number; col: number } | null>(null)
-  const [previewLine, setPreviewLine] = useState<DrawnLine | null>(null)
+  const [previewLines, setPreviewLines] = useState<DrawnLine[]>([])
   const [dragSelection, setDragSelection] = useState<SelectionGrid | null>(null)
   const [localSelectedPanels, setLocalSelectedPanels] = useState<string[]>([])
   const [statusMessage, setStatusMessage] = useState<string | undefined>()
   const dragStartRef = useRef<{ x: number; y: number; row: number; col: number; clientX: number; clientY: number } | null>(null)
+  const dragPathRef = useRef<GridCellCoord[]>([])
   const activeSelectedPanels = selectedPanels ?? localSelectedPanels
+
+  function updatePreviewLines(next: DrawnLine[]) {
+    setPreviewLines(next)
+    onPreviewLinesChange?.(next)
+    onPreviewLineChange?.(next[0] ?? null)
+  }
 
   function updateSelectedPanels(nextKeys: string[]) {
     if (selectedPanels === undefined) setLocalSelectedPanels(nextKeys)
@@ -139,8 +165,16 @@ export function PixelMapCanvas({
   useEffect(() => {
     if (!autoFit) return
     const viewport = viewportRef.current
-    if (!viewport || viewport.clientWidth <= 32 || viewport.clientHeight <= 32) return
-    setZoom(Math.max(0.05, Math.min((viewport.clientWidth - 32) / model.widthPixels, (viewport.clientHeight - 32) / model.heightPixels)))
+    if (!viewport) return
+    const syncFit = () => {
+      if (viewport.clientWidth <= 32 || viewport.clientHeight <= 32) return
+      setZoom(Math.max(0.05, Math.min((viewport.clientWidth - 32) / model.widthPixels, (viewport.clientHeight - 32) / model.heightPixels)))
+    }
+    syncFit()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(syncFit)
+    observer.observe(viewport)
+    return () => observer.disconnect()
   }, [autoFit, model.widthPixels, model.heightPixels])
 
   useEffect(() => {
@@ -165,15 +199,18 @@ export function PixelMapCanvas({
       model.widthPixels,
       model.heightPixels,
       lines,
-      previewLine,
+      previewLines.length > 0
+        ? (previewHasConflict ? previewLines.map((line) => ({ ...line, color: '#ef4444', dashed: true })) : previewLines)
+        : null,
       dragSelection ?? selection,
       model.panelWidthPixels,
       model.panelHeightPixels,
       hoveredCell,
       activeSelectedPanels,
       mergedPanels,
+      activeCursor,
     )
-  }, [model, lines, previewLine, dragSelection, selection, hoveredCell, activeSelectedPanels, mergedPanels])
+  }, [model, lines, previewLines, previewHasConflict, dragSelection, selection, hoveredCell, activeSelectedPanels, mergedPanels, activeCursor])
 
   function fitToScreen() {
     setAutoFit(true)
@@ -197,7 +234,22 @@ export function PixelMapCanvas({
     const pt = toCanvasCoords(event.clientX, event.clientY, rect)
     dragStartRef.current = { x: pt.snappedX, y: pt.snappedY, row: pt.row, col: pt.col, clientX: event.clientX, clientY: event.clientY }
     if (drawing.drawMode) {
-      setPreviewLine({ x1: pt.snappedX, y1: pt.snappedY, x2: pt.snappedX, y2: pt.snappedY, color: drawing.color, width: drawing.width, arrowStart: drawing.arrowStart, arrowEnd: drawing.arrowEnd })
+      if (typeof event.currentTarget.focus === 'function') {
+        event.currentTarget.focus({ preventScroll: true })
+      }
+      const startTile = resolveTileAt(pt.col, pt.row, mergedPanels)
+      const initialPath: GridCellCoord[] = [{ col: startTile.col, row: startTile.row }]
+      dragPathRef.current = initialPath
+      updatePreviewLines(collapseTilePathToLines({
+        path: initialPath,
+        panelPxWidth: model.panelWidthPixels,
+        panelPxHeight: model.panelHeightPixels,
+        mergedPanels,
+        color: drawing.color,
+        width: drawing.width,
+        arrowStart: drawing.arrowStart,
+        arrowEnd: drawing.arrowEnd,
+      }))
     }
   }
 
@@ -208,9 +260,20 @@ export function PixelMapCanvas({
     const start = dragStartRef.current
     if (!start) return
     const dist = Math.hypot(event.clientX - start.clientX, event.clientY - start.clientY)
-    if (dist < 6) return
+    if (dist < 6 && dragPathRef.current.length <= 1) return
     if (drawing.drawMode) {
-      setPreviewLine({ x1: start.x, y1: start.y, x2: pt.snappedX, y2: pt.snappedY, color: drawing.color, width: drawing.width, arrowStart: drawing.arrowStart, arrowEnd: drawing.arrowEnd })
+      const nextPath = appendOrthogonalTilePath(dragPathRef.current, { col: pt.col, row: pt.row }, mergedPanels)
+      dragPathRef.current = nextPath
+      updatePreviewLines(collapseTilePathToLines({
+        path: nextPath,
+        panelPxWidth: model.panelWidthPixels,
+        panelPxHeight: model.panelHeightPixels,
+        mergedPanels,
+        color: drawing.color,
+        width: drawing.width,
+        arrowStart: drawing.arrowStart,
+        arrowEnd: drawing.arrowEnd,
+      }))
     } else {
       setDragSelection({
         startRow: Math.min(start.row, pt.row),
@@ -223,17 +286,38 @@ export function PixelMapCanvas({
 
   function handlePointerUp(event: React.PointerEvent<HTMLCanvasElement>) {
     const start = dragStartRef.current
+    const currentPath = dragPathRef.current
     dragStartRef.current = null
+    dragPathRef.current = []
     if (!start) return
     const rect = event.currentTarget.getBoundingClientRect()
     const pt = toCanvasCoords(event.clientX, event.clientY, rect)
     const dist = Math.hypot(event.clientX - start.clientX, event.clientY - start.clientY)
 
     if (drawing.drawMode) {
-      if (dist >= 6 && (pt.snappedX !== start.x || pt.snappedY !== start.y)) {
-        onAddLine?.({ x1: start.x, y1: start.y, x2: pt.snappedX, y2: pt.snappedY, color: drawing.color, width: drawing.width, arrowStart: drawing.arrowStart, arrowEnd: drawing.arrowEnd })
+      if (currentPath.length >= 2 || (dist >= 6 && (pt.col !== start.col || pt.row !== start.row))) {
+        const finalPath = currentPath.length >= 2
+          ? currentPath
+          : appendOrthogonalTilePath([{ col: start.col, row: start.row }], { col: pt.col, row: pt.row }, mergedPanels)
+        const builtLines = collapseTilePathToLines({
+          path: finalPath,
+          panelPxWidth: model.panelWidthPixels,
+          panelPxHeight: model.panelHeightPixels,
+          mergedPanels,
+          color: drawing.color,
+          width: drawing.width,
+          arrowStart: drawing.arrowStart,
+          arrowEnd: drawing.arrowEnd,
+        })
+        if (builtLines.length > 0) {
+          if (onAddLines) onAddLines(builtLines)
+          else for (const line of builtLines) onAddLine?.(line)
+        }
+      } else if (dist < 6 && onCanvasClickCell) {
+        const tile = resolveTileAt(pt.col, pt.row, mergedPanels)
+        onCanvasClickCell({ col: tile.col, row: tile.row, x: pt.snappedX, y: pt.snappedY })
       }
-      setPreviewLine(null)
+      updatePreviewLines([])
       return
     }
 
@@ -514,11 +598,20 @@ export function PixelMapCanvas({
             ref={overlayCanvasRef}
             className={drawing.drawMode ? 'is-draw-mode' : undefined}
             style={{ width: displayWidth + 'px', height: displayHeight + 'px' }}
+            tabIndex={drawing.drawMode && onArrowStep ? 0 : undefined}
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
             onDoubleClick={handleDoubleClick}
-            onPointerLeave={() => { setHoveredCell(null); setPreviewLine(null); setDragSelection(null); dragStartRef.current = null }}
+            onKeyDown={(event) => {
+              if (!drawing.drawMode) return
+              if (event.key === 'ArrowRight') { event.preventDefault(); onArrowStep?.(1, 0) }
+              else if (event.key === 'ArrowLeft') { event.preventDefault(); onArrowStep?.(-1, 0) }
+              else if (event.key === 'ArrowDown') { event.preventDefault(); onArrowStep?.(0, 1) }
+              else if (event.key === 'ArrowUp') { event.preventDefault(); onArrowStep?.(0, -1) }
+              else if (event.key === 'Backspace') { event.preventDefault(); onStepBack?.() }
+            }}
+            onPointerLeave={() => { setHoveredCell(null); updatePreviewLines([]); setDragSelection(null); dragStartRef.current = null; dragPathRef.current = [] }}
             aria-label={canvasAriaLabel}
           />
         </div>

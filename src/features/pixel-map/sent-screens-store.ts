@@ -1,3 +1,4 @@
+import type { WiringEngineeringSnapshot } from '../../domain/documents/wiring-engineering-types'
 import type { PixelMapSettings, ProjectScreen } from '../../domain/project/project-commands'
 import type { CanvasMapObject } from '../canvas-map/canvas-map-model'
 import type { DrawnLine, LengthUnit, PixelMapAppearance } from './pixel-map-appearance'
@@ -17,6 +18,7 @@ export type PixelMapSnapshot = {
     arrowStart: boolean
     arrowEnd: boolean
   }
+  engineeringSummary?: WiringEngineeringSnapshot
 }
 
 export type SentPixelMapPayload = {

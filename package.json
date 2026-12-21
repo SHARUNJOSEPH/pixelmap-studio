@@ -16,10 +16,15 @@
     "tauri:build": "npm run native:preflight && tauri build",
     "native:preflight": "node scripts/native-preflight.mjs",
     "native:verify": "node scripts/verify-native-build.mjs",
-    "native:benchmark": "node scripts/benchmark-native-startup.mjs"
+    "native:benchmark": "node scripts/benchmark-native-startup.mjs",
+    "mcp:server": "node mcp-server/pixelmap-mcp-server.mjs",
+    "mcp:http": "node mcp-server/pixelmap-mcp-server.mjs --http"
   },
   "dependencies": {
+    "@aptabase/tauri": "^0.7.0",
+    "@aptabase/web": "^0.5.0",
     "@vitejs/plugin-react": "latest",
+    "pdf-lib": "^1.17.1",
     "react": "latest",
     "react-dom": "latest",
     "three": "^0.187.0",

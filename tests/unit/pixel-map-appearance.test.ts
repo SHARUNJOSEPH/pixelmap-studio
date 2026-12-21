@@ -39,11 +39,14 @@ describe('pixel-map appearance and legacy features', () => {
     expect(deriveCompanionTileColor('#4a90e2')).not.toBe('#4a90e2')
     expect(deriveCompanionTileColor('#ffffff')).not.toBe('#ffffff')
 
-    // Every curated profile guarantees legible numbering and distinct checkerboard colors
+    // Every curated profile guarantees legible numbering, crisp borders, and clear checkerboard lightness separation
     for (const profile of PIXEL_MAP_COLOR_PROFILES) {
       expect(profile.color1.toLowerCase()).not.toBe(profile.color2.toLowerCase())
       expect(contrastRatio(profile.numberingColor, profile.color1)).toBeGreaterThanOrEqual(4.5)
       expect(contrastRatio(profile.numberingColor, profile.color2)).toBeGreaterThanOrEqual(4.5)
+      expect(contrastRatio(profile.outlineColor, profile.color1)).toBeGreaterThanOrEqual(4.0)
+      expect(contrastRatio(profile.outlineColor, profile.color2)).toBeGreaterThanOrEqual(4.0)
+      expect(Math.abs(relativeLuminance(profile.color2) - relativeLuminance(profile.color1))).toBeGreaterThanOrEqual(0.14)
     }
 
     // Auto-contrast rescues black numbering on dark walls and white numbering on silver walls

@@ -8,6 +8,11 @@ export type NumberingPosition = 'top-left' | 'center' | 'top-right'
 export type SpecificationFormat = 'single-line' | 'multi-line'
 export type TopologyPresetId = 's-lr' | 's-rl' | 's-td' | 's-dt' | 's-lr-mirror' | 's-rl-mirror' | 's-td-mirror' | 's-dt-mirror'
 
+export type GridCellCoord = {
+  col: number
+  row: number
+}
+
 export type DrawnLine = {
   x1: number
   y1: number
@@ -21,6 +26,11 @@ export type DrawnLine = {
   portNumber?: number
   processorIndex?: number
   badgeLabel?: string
+  panelKeys?: string[]
+  dashed?: boolean
+  isContinuityLink?: boolean
+  alpha?: number
+  autoLinked?: boolean
 }
 
 export type SelectionGrid = {
@@ -87,21 +97,21 @@ export type PixelMapColorProfile = {
 
 export const PIXEL_MAP_COLOR_PROFILES: readonly PixelMapColorProfile[] = [
   { id: 'studio-cobalt', name: 'Studio Cobalt', color1: '#4a90e2', color2: '#7ab4f5', outlineColor: '#0f172a', numberingColor: '#0f172a', guideColor: '#ffffff' },
-  { id: 'broadcast-navy', name: 'Broadcast Navy', color1: '#1d4ed8', color2: '#2b5ee4', outlineColor: '#0f172a', numberingColor: '#f8fafc', guideColor: '#e2e8f0' },
-  { id: 'cerulean-cyan', name: 'Cerulean Cyan', color1: '#0ea5e9', color2: '#38bdf8', outlineColor: '#0c4a6e', numberingColor: '#0f172a', guideColor: '#ffffff' },
-  { id: 'teal-mint', name: 'Teal Mint', color1: '#14b8a6', color2: '#2dd4bf', outlineColor: '#115e59', numberingColor: '#042f2e', guideColor: '#ffffff' },
-  { id: 'stage-emerald', name: 'Stage Emerald', color1: '#10b981', color2: '#34d399', outlineColor: '#065f46', numberingColor: '#052e16', guideColor: '#ffffff' },
-  { id: 'deep-forest', name: 'Deep Forest', color1: '#14532d', color2: '#166534', outlineColor: '#052e16', numberingColor: '#f0fdf4', guideColor: '#dcfce7' },
-  { id: 'royal-indigo', name: 'Royal Indigo', color1: '#4338ca', color2: '#5248d9', outlineColor: '#1e1b4b', numberingColor: '#f8fafc', guideColor: '#e0e7ff' },
-  { id: 'electric-violet', name: 'Electric Violet', color1: '#6d28d9', color2: '#7c3aed', outlineColor: '#2e1065', numberingColor: '#f5f3ff', guideColor: '#ede9fe' },
-  { id: 'magenta-rose', name: 'Magenta Rose', color1: '#9d174d', color2: '#be185d', outlineColor: '#500724', numberingColor: '#fff1f2', guideColor: '#fce7f3' },
-  { id: 'ruby-crimson', name: 'Ruby Crimson', color1: '#991b1b', color2: '#b91c1c', outlineColor: '#450a0a', numberingColor: '#fef2f2', guideColor: '#fee2e2' },
-  { id: 'sunset-coral', name: 'Sunset Coral', color1: '#ea580c', color2: '#f97316', outlineColor: '#431407', numberingColor: '#1c1917', guideColor: '#fff7ed' },
-  { id: 'warm-amber', name: 'Warm Amber Gold', color1: '#f59e0b', color2: '#fbbf24', outlineColor: '#78350f', numberingColor: '#1c1917', guideColor: '#451a03' },
-  { id: 'warm-terracotta', name: 'Warm Terracotta', color1: '#9a3412', color2: '#c2410c', outlineColor: '#431407', numberingColor: '#fff7ed', guideColor: '#ffedd5' },
-  { id: 'obsidian-dark', name: 'Obsidian Dark', color1: '#1e293b', color2: '#334155', outlineColor: '#475569', numberingColor: '#f1f5f9', guideColor: '#94a3b8' },
-  { id: 'graphite-slate', name: 'Graphite Slate', color1: '#475569', color2: '#64748b', outlineColor: '#1e293b', numberingColor: '#f8fafc', guideColor: '#e2e8f0' },
-  { id: 'cool-silver', name: 'Cool Silver', color1: '#94a3b8', color2: '#cbd5e1', outlineColor: '#334155', numberingColor: '#0f172a', guideColor: '#334155' },
+  { id: 'sky-broadcast', name: 'Sky Broadcast', color1: '#2894d8', color2: '#6dc2f2', outlineColor: '#0f172a', numberingColor: '#0f172a', guideColor: '#ffffff' },
+  { id: 'steel-blue', name: 'Steel Blue Slate', color1: '#648ba8', color2: '#a6bfd2', outlineColor: '#0f172a', numberingColor: '#0f172a', guideColor: '#ffffff' },
+  { id: 'teal-breeze', name: 'Teal Breeze', color1: '#26a69a', color2: '#76d6cc', outlineColor: '#0f172a', numberingColor: '#0f172a', guideColor: '#ffffff' },
+  { id: 'mint-meadow', name: 'Mint Meadow', color1: '#2ea86f', color2: '#7ee0b0', outlineColor: '#0f172a', numberingColor: '#0f172a', guideColor: '#ffffff' },
+  { id: 'kelly-emerald', name: 'Kelly Emerald', color1: '#28a846', color2: '#82d88f', outlineColor: '#0f172a', numberingColor: '#0f172a', guideColor: '#ffffff' },
+  { id: 'olive-sage', name: 'Olive Sage', color1: '#73923e', color2: '#b1c984', outlineColor: '#0f172a', numberingColor: '#0f172a', guideColor: '#ffffff' },
+  { id: 'royal-lavender', name: 'Royal Lavender', color1: '#8874e6', color2: '#c1b4f5', outlineColor: '#0f172a', numberingColor: '#0f172a', guideColor: '#ffffff' },
+  { id: 'orchid-lilac', name: 'Orchid Lilac', color1: '#9c6bd6', color2: '#ccaee9', outlineColor: '#0f172a', numberingColor: '#0f172a', guideColor: '#ffffff' },
+  { id: 'plum-mauve', name: 'Plum Mauve', color1: '#aa748b', color2: '#d7b2c2', outlineColor: '#0f172a', numberingColor: '#0f172a', guideColor: '#ffffff' },
+  { id: 'rosewood-berry', name: 'Rosewood Berry', color1: '#d65c85', color2: '#f0adc2', outlineColor: '#0f172a', numberingColor: '#0f172a', guideColor: '#ffffff' },
+  { id: 'coral-punch', name: 'Coral Punch', color1: '#e05848', color2: '#f49e94', outlineColor: '#0f172a', numberingColor: '#0f172a', guideColor: '#ffffff' },
+  { id: 'sunset-tangerine', name: 'Sunset Tangerine', color1: '#e87a24', color2: '#f7b579', outlineColor: '#0f172a', numberingColor: '#0f172a', guideColor: '#ffffff' },
+  { id: 'warm-amber', name: 'Warm Amber Gold', color1: '#d68910', color2: '#f1c164', outlineColor: '#0f172a', numberingColor: '#0f172a', guideColor: '#ffffff' },
+  { id: 'blue-amber', name: 'Blue & Amber Classic', color1: '#3b8be3', color2: '#f4a62a', outlineColor: '#0f172a', numberingColor: '#0f172a', guideColor: '#ffffff' },
+  { id: 'cool-slate', name: 'Cool Architectural Slate', color1: '#7389a1', color2: '#b8c7d7', outlineColor: '#0f172a', numberingColor: '#0f172a', guideColor: '#ffffff' },
 ] as const
 
 export const PALETTE_COLORS = PIXEL_MAP_COLOR_PROFILES.map((profile) => profile.color1)
@@ -431,6 +441,13 @@ export const TOPOLOGY_PORT_COLORS = [
   '#c084fc', '#fb923c', '#38bdf8', '#f472b6',
 ] as const
 
+export function getPortColor(portNumber: number, processorIndex = 1): string {
+  const safePort = Math.max(1, Math.round(portNumber))
+  const safeProc = Math.max(1, Math.round(processorIndex))
+  const seed = (safeProc - 1) * 8 + (safePort - 1)
+  return TOPOLOGY_PORT_COLORS[seed % TOPOLOGY_PORT_COLORS.length]
+}
+
 export type SmartChainSummary = {
   portNumber: number
   panelCount: number
@@ -564,6 +581,219 @@ export function fitSelectionToPortLimit(params: {
     acceptedPixels,
     candidatePixels: full.totalPixels,
   }
+}
+
+export function traceSegmentPanelKeys(params: {
+  x1: number
+  y1: number
+  x2: number
+  y2: number
+  panelPxWidth: number
+  panelPxHeight: number
+  columns: number
+  rows: number
+  disabledPanels: string[]
+  mergedPanels?: MergedPanelSpan[]
+}): string[] {
+  const {
+    x1,
+    y1,
+    x2,
+    y2,
+    panelPxWidth,
+    panelPxHeight,
+    columns,
+    rows,
+    disabledPanels,
+    mergedPanels = [],
+  } = params
+  if (columns <= 0 || rows <= 0 || panelPxWidth <= 0 || panelPxHeight <= 0) return []
+  const u1 = x1 / panelPxWidth
+  const v1 = y1 / panelPxHeight
+  const u2 = x2 / panelPxWidth
+  const v2 = y2 / panelPxHeight
+  const steps = Math.max(8, Math.ceil(Math.hypot(u2 - u1, v2 - v1) * 4))
+  const disabledSet = new Set(disabledPanels)
+  const seen = new Set<string>()
+  const keys: string[] = []
+  for (let i = 0; i <= steps; i += 1) {
+    const t = i / steps
+    const col = Math.max(0, Math.min(columns - 1, Math.floor(u1 + (u2 - u1) * t)))
+    const row = Math.max(0, Math.min(rows - 1, Math.floor(v1 + (v2 - v1) * t)))
+    const tile = resolveTileAt(col, row, mergedPanels)
+    if (disabledSet.has(tile.key) || seen.has(tile.key)) continue
+    seen.add(tile.key)
+    keys.push(tile.key)
+  }
+  return keys
+}
+
+export function getTileCenterCoords(
+  col: number,
+  row: number,
+  panelPxWidth: number,
+  panelPxHeight: number,
+  mergedPanels: MergedPanelSpan[] = [],
+): { key: string; col: number; row: number; colSpan: number; rowSpan: number; x: number; y: number } {
+  const tile = resolveTileAt(col, row, mergedPanels)
+  return {
+    key: tile.key,
+    col: tile.col,
+    row: tile.row,
+    colSpan: tile.colSpan,
+    rowSpan: tile.rowSpan,
+    x: (tile.col + tile.colSpan / 2) * panelPxWidth,
+    y: (tile.row + tile.rowSpan / 2) * panelPxHeight,
+  }
+}
+
+export function appendOrthogonalTilePath(
+  path: GridCellCoord[],
+  next: GridCellCoord,
+  mergedPanels: MergedPanelSpan[] = [],
+): GridCellCoord[] {
+  const targetTile = resolveTileAt(next.col, next.row, mergedPanels)
+  const target: GridCellCoord = { col: targetTile.col, row: targetTile.row }
+  if (path.length === 0) return [target]
+
+  const last = path[path.length - 1]
+  const lastKey = resolveTileAt(last.col, last.row, mergedPanels).key
+  if (lastKey === targetTile.key) return path
+
+  // Natural overshoot backtrack when sweeping mouse back 1 tile onto previous step
+  if (path.length >= 2) {
+    const prevKey = resolveTileAt(path[path.length - 2].col, path[path.length - 2].row, mergedPanels).key
+    if (prevKey === targetTile.key) return path.slice(0, -1)
+  }
+
+  const visited = new Set(path.map((cell) => resolveTileAt(cell.col, cell.row, mergedPanels).key))
+  if (visited.has(targetTile.key)) return path
+
+  const prev = path.length >= 2 ? path[path.length - 2] : undefined
+  const dc = target.col - last.col
+  const dr = target.row - last.row
+  const wasHorizontal = prev ? last.row === prev.row : Math.abs(dc) >= Math.abs(dr)
+  const prevStepDx = prev ? Math.sign(last.col - prev.col) : 0
+  const prevStepDy = prev ? Math.sign(last.row - prev.row) : 0
+
+  const verticalFirst = dc !== 0 && dr !== 0
+    ? (wasHorizontal
+        // If pointer reverses X while shifting row (e.g. U-turn to next row), turn vertically at corner first
+        ? prevStepDx !== 0 && Math.sign(dc) !== prevStepDx
+        : prevStepDy === 0 || Math.sign(dr) === prevStepDy)
+    : dc === 0
+
+  const nextPath = [...path]
+  let curCol = last.col
+  let curRow = last.row
+
+  const pushAxis = (axis: 'x' | 'y') => {
+    const stepX = axis === 'x' ? Math.sign(target.col - curCol) : 0
+    const stepY = axis === 'y' ? Math.sign(target.row - curRow) : 0
+    const steps = axis === 'x' ? Math.abs(target.col - curCol) : Math.abs(target.row - curRow)
+    for (let i = 0; i < steps; i += 1) {
+      curCol += stepX
+      curRow += stepY
+      const steppedTile = resolveTileAt(curCol, curRow, mergedPanels)
+      const tailKey = resolveTileAt(nextPath[nextPath.length - 1].col, nextPath[nextPath.length - 1].row, mergedPanels).key
+      if (steppedTile.key === tailKey) continue
+      if (visited.has(steppedTile.key)) return false
+      visited.add(steppedTile.key)
+      nextPath.push({ col: steppedTile.col, row: steppedTile.row })
+    }
+    return true
+  }
+
+  if (verticalFirst) {
+    if (pushAxis('y')) pushAxis('x')
+  } else {
+    if (pushAxis('x')) pushAxis('y')
+  }
+  return nextPath
+}
+
+export function collapseTilePathToLines(params: {
+  path: GridCellCoord[]
+  panelPxWidth: number
+  panelPxHeight: number
+  mergedPanels?: MergedPanelSpan[]
+  color: string
+  width: number
+  arrowStart: boolean
+  arrowEnd: boolean
+  dashed?: boolean
+}): DrawnLine[] {
+  const {
+    path,
+    panelPxWidth,
+    panelPxHeight,
+    mergedPanels = [],
+    color,
+    width,
+    arrowStart,
+    arrowEnd,
+    dashed,
+  } = params
+  if (path.length === 0) return []
+
+  const nodes = path.map((cell) => getTileCenterCoords(cell.col, cell.row, panelPxWidth, panelPxHeight, mergedPanels))
+  if (nodes.length === 1) {
+    return [{
+      x1: nodes[0].x,
+      y1: nodes[0].y,
+      x2: nodes[0].x,
+      y2: nodes[0].y,
+      color,
+      width,
+      arrowStart: false,
+      arrowEnd: false,
+      panelKeys: [nodes[0].key],
+      ...(dashed ? { dashed } : {}),
+    }]
+  }
+
+  const lines: DrawnLine[] = []
+  let segStartIdx = 0
+  let curDirX = Math.sign(nodes[1].col - nodes[0].col)
+  let curDirY = Math.sign(nodes[1].row - nodes[0].row)
+
+  for (let i = 1; i < nodes.length - 1; i += 1) {
+    const nextDirX = Math.sign(nodes[i + 1].col - nodes[i].col)
+    const nextDirY = Math.sign(nodes[i + 1].row - nodes[i].row)
+    if (nextDirX === curDirX && nextDirY === curDirY) continue
+
+    const legNodes = nodes.slice(segStartIdx, i + 1)
+    lines.push({
+      x1: legNodes[0].x,
+      y1: legNodes[0].y,
+      x2: legNodes[legNodes.length - 1].x,
+      y2: legNodes[legNodes.length - 1].y,
+      color,
+      width,
+      arrowStart: segStartIdx === 0 ? arrowStart : false,
+      arrowEnd,
+      panelKeys: legNodes.map((n) => n.key),
+      ...(dashed ? { dashed } : {}),
+    })
+    segStartIdx = i
+    curDirX = nextDirX
+    curDirY = nextDirY
+  }
+
+  const tailNodes = nodes.slice(segStartIdx)
+  lines.push({
+    x1: tailNodes[0].x,
+    y1: tailNodes[0].y,
+    x2: tailNodes[tailNodes.length - 1].x,
+    y2: tailNodes[tailNodes.length - 1].y,
+    color,
+    width,
+    arrowStart: segStartIdx === 0 ? arrowStart : false,
+    arrowEnd,
+    panelKeys: tailNodes.map((n) => n.key),
+    ...(dashed ? { dashed } : {}),
+  })
+  return lines
 }
 
 export function buildTopologyLines(params: {
@@ -731,6 +961,7 @@ export function buildTopologyLines(params: {
   }
 
   type PhysicalTilePoint = {
+    key: string
     centerX: number
     centerY: number
     pixels: number
@@ -747,6 +978,7 @@ export function buildTopologyLines(params: {
     if (disabledSet.has(key)) continue
     if (includedSet && !includedSet.has(key) && !tile.coveredKeys.some((coveredKey) => includedSet.has(coveredKey))) continue
     activeTiles.push({
+      key,
       centerX: (tile.col + tile.colSpan / 2) * panelPxWidth,
       centerY: (tile.row + tile.rowSpan / 2) * panelPxHeight,
       pixels: tile.colSpan * tile.rowSpan * panelPxWidth * panelPxHeight,
@@ -809,10 +1041,7 @@ export function buildTopologyLines(params: {
   for (const chain of chains) {
     const portNumber = fixedPortNumber !== undefined ? fixedPortNumber : nextNum
     if (fixedPortNumber === undefined) nextNum += 1
-    const colorSeed = fixedPortNumber !== undefined
-      ? (fixedProcessorIndex - 1) * 8 + (portNumber - 1)
-      : (portNumber - 1)
-    const chainColor = TOPOLOGY_PORT_COLORS[colorSeed % TOPOLOGY_PORT_COLORS.length]
+    const chainColor = getPortColor(portNumber, fixedProcessorIndex)
     const chainPx = chain.reduce((sum, tile) => sum + tile.pixels, 0)
     chainsSummary.push({
       portNumber,
@@ -835,6 +1064,7 @@ export function buildTopologyLines(params: {
         startNumber: portNumber,
         portNumber,
         processorIndex: fixedProcessorIndex,
+        panelKeys: [chain[0].key],
         ...(badgeLabel ? { badgeLabel } : {}),
       })
       continue
@@ -843,6 +1073,7 @@ export function buildTopologyLines(params: {
     for (let i = 0; i < chain.length - 1; i += 1) {
       const from = chain[i]
       const to = chain[i + 1]
+      const isJump = fixedPortNumber !== undefined && Math.hypot(to.centerX - from.centerX, to.centerY - from.centerY) > Math.max(panelPxWidth, panelPxHeight) * 2.1
       added.push({
         x1: from.centerX,
         y1: from.centerY,
@@ -854,6 +1085,8 @@ export function buildTopologyLines(params: {
         arrowEnd: true,
         portNumber,
         processorIndex: fixedProcessorIndex,
+        panelKeys: [from.key, to.key],
+        ...(isJump ? { isContinuityLink: true } : {}),
         ...(i === 0 ? { startNumber: portNumber, ...(badgeLabel ? { badgeLabel } : {}) } : {}),
       })
     }
@@ -955,7 +1188,7 @@ export function renderPixelMapBaseCanvas(
   }
 
   const avgWallLum = (relativeLuminance(appearance.color1) + relativeLuminance(effectiveColor2)) / 2
-  const guideBackdropHex = avgWallLum > 0.42 ? '#f8fafc' : avgWallLum < 0.12 ? '#0f172a' : appearance.color1
+  const guideBackdropHex = avgWallLum > 0.56 ? '#f8fafc' : avgWallLum < 0.12 ? '#0f172a' : appearance.color1
 
   if (appearance.circleEffectEnabled) {
     const radius = Math.max(1, appearance.circleEffectSize || Math.min(totalW, totalH) * 0.25)
@@ -1091,31 +1324,67 @@ export function renderPixelMapOverlayCanvas(
   width: number,
   height: number,
   lines: DrawnLine[],
-  previewLine: DrawnLine | null,
+  previewLine: DrawnLine | DrawnLine[] | null,
   selection: SelectionGrid | null,
   panelW: number,
   panelH: number,
   hovered: { row: number; col: number } | null,
   selectedPanels: string[] = [],
   mergedPanels: MergedPanelSpan[] = [],
+  activeCursor: { col: number; row: number; color?: string } | null = null,
 ): void {
   ctx.clearRect(0, 0, width, height)
-  const allLines = previewLine ? [...lines, previewLine] : lines
+  const previewList = previewLine ? (Array.isArray(previewLine) ? previewLine : [previewLine]) : []
+  const allLines = [...lines, ...previewList]
   for (const line of allLines) {
     const hasLength = line.x1 !== line.x2 || line.y1 !== line.y2
     if (hasLength) {
+      const dx = line.x2 - line.x1
+      const dy = line.y2 - line.y1
+      const dist = Math.hypot(dx, dy)
+      const useArc = Boolean(line.isContinuityLink && dist > Math.hypot(panelW, panelH) * 1.15)
+      let ctrlX = (line.x1 + line.x2) / 2
+      let ctrlY = (line.y1 + line.y2) / 2
+      if (useArc && dist > 0) {
+        const nx = -dy / dist
+        const ny = dx / dist
+        const bow = Math.min(Math.max(18, Math.min(panelW, panelH) * 0.42), dist * 0.22)
+        const candUpY = ctrlY + (ny < 0 ? ny : -ny) * bow
+        const preferDown = candUpY < 8
+        const dirY = ny === 0 ? 1 : ny > 0 ? (preferDown ? 1 : -1) : (preferDown ? -1 : 1)
+        ctrlX += nx * dirY * bow
+        ctrlY += ny * dirY * bow
+        ctrlX = Math.max(8, Math.min(width - 8, ctrlX))
+        ctrlY = Math.max(8, Math.min(height - 8, ctrlY))
+      }
+
+      ctx.save()
+      if (line.alpha !== undefined) ctx.globalAlpha = line.alpha
       ctx.strokeStyle = line.color
       ctx.lineWidth = line.width
       ctx.lineCap = 'round'
       ctx.lineJoin = 'round'
+      if (line.dashed || useArc) {
+        ctx.setLineDash([Math.max(7, line.width * 1.8), Math.max(5, line.width * 1.2)])
+      }
       ctx.beginPath()
       ctx.moveTo(line.x1, line.y1)
-      ctx.lineTo(line.x2, line.y2)
+      if (useArc) ctx.quadraticCurveTo(ctrlX, ctrlY, line.x2, line.y2)
+      else ctx.lineTo(line.x2, line.y2)
       ctx.stroke()
+
       const arrowSize = line.width * 3
-      const angle = Math.atan2(line.y2 - line.y1, line.x2 - line.x1)
-      if (line.arrowStart) drawArrowHead(ctx, line.x1, line.y1, angle + Math.PI, arrowSize, line.color)
-      if (line.arrowEnd) drawArrowHead(ctx, line.x2, line.y2, angle, arrowSize, line.color)
+      const startAngle = useArc ? Math.atan2(ctrlY - line.y1, ctrlX - line.x1) : Math.atan2(dy, dx)
+      const endAngle = useArc ? Math.atan2(line.y2 - ctrlY, line.x2 - ctrlX) : Math.atan2(dy, dx)
+      if (line.arrowStart) drawArrowHead(ctx, line.x1, line.y1, startAngle + Math.PI, arrowSize, line.color)
+      if (line.arrowEnd) drawArrowHead(ctx, line.x2, line.y2, endAngle, arrowSize, line.color)
+      if (useArc) {
+        ctx.fillStyle = line.color
+        ctx.beginPath()
+        ctx.arc(line.x2, line.y2, Math.max(3.5, line.width * 0.9), 0, 2 * Math.PI)
+        ctx.fill()
+      }
+      ctx.restore()
     }
     if (line.startNumber !== undefined || line.badgeLabel) {
       const label = line.badgeLabel ?? String(line.startNumber)
@@ -1184,6 +1453,24 @@ export function renderPixelMapOverlayCanvas(
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)'
     ctx.lineWidth = 2
     ctx.strokeRect(x + 1, y + 1, Math.max(1, w - 2), Math.max(1, h - 2))
+  }
+
+  if (activeCursor) {
+    const tile = resolveTileAt(activeCursor.col, activeCursor.row, mergedPanels)
+    const x = tile.col * panelW
+    const y = tile.row * panelH
+    const w = tile.colSpan * panelW
+    const h = tile.rowSpan * panelH
+    const accent = activeCursor.color || '#70d9d0'
+    ctx.save()
+    ctx.strokeStyle = accent
+    ctx.lineWidth = Math.max(3, Math.round(Math.min(w, h) * 0.04))
+    ctx.strokeRect(x + 3, y + 3, Math.max(2, w - 6), Math.max(2, h - 6))
+    ctx.fillStyle = accent
+    ctx.beginPath()
+    ctx.arc(x + w / 2, y + h / 2, Math.max(5, Math.min(w, h) * 0.08), 0, 2 * Math.PI)
+    ctx.fill()
+    ctx.restore()
   }
 }
 

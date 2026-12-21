@@ -1,3 +1,5 @@
+import type { ProjectDrawingPack } from '../documents/drawing-pack'
+
 export type ScreenGeometry = 'rectangular' | 'xl' | 'flexible' | 'spherical' | 'custom'
 
 export type ProjectScreen = {
@@ -30,7 +32,10 @@ export type ProjectDocument = {
   profileSnapshots: unknown[]
   sourceEvidence: unknown[]
   pixelMaps: Record<string, PixelMapSettings>
-  documents?: { report?: { title: string; summary: string; notes: string } }
+  documents?: {
+    report?: { title: string; summary: string; notes: string }
+    pack?: ProjectDrawingPack
+  }
 }
 
 export type ProjectCommand = { type: 'project/add-screen'; screen: ProjectScreen }

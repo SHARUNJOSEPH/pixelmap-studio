@@ -8,7 +8,7 @@ import { fileURLToPath, URL } from 'node:url'
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)))
 const assetsDir = join(root, 'dist', 'assets')
 const maxMainBytes = 350 * 1024
-const requiredLazyChunks = ['StageView-', 'CanvasMapView-', 'DocumentsView-', 'AiAssistantView-', 'ProductLibraryView-']
+const requiredLazyChunks = ['StageView-', 'MaskView-', 'CanvasMapView-', 'DocumentsView-', 'AiAssistantView-', 'ProductLibraryView-']
 const requiredWorkerChunks = ['screen-calculation.worker-', 'pixel-map.worker-']
 
 function fail(message) {

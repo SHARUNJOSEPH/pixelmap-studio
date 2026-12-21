@@ -37,6 +37,9 @@ import {
   calculateTileSelectionCapacity,
   createDefaultAppearance,
   fitSelectionToPortLimit,
+  getPortColor,
+  getTileCenterCoords,
+  traceSegmentPanelKeys,
   type DrawnLine,
   type LengthUnit,
   type PixelMapAppearance,
@@ -46,6 +49,7 @@ import {
 } from './pixel-map-appearance'
 import { summarizePanelCounts } from './tile-layout'
 import type { SentPixelMapPayload } from './sent-screens-store'
+import { formatPowerBasisLabel, type WiringEngineeringSnapshot } from '../../domain/documents/wiring-engineering-types'
 
 type ProcessorPlanState = {
   maximumPixels: number
@@ -123,8 +127,16 @@ export function PixelMapAdvancedSection({
     width: 5,
     arrowStart: false,
     arrowEnd: true,
+    autoPortColor: true,
   })
   const [advDrawnLines, setAdvDrawnLines] = useState<DrawnLine[]>([])
+  const advDrawnLinesRef = useRef<DrawnLine[]>([])
+  const [previewDrawnLines, setPreviewDrawnLines] = useState<DrawnLine[]>([])
+
+  function commitAdvDrawnLines(nextLines: DrawnLine[]) {
+    advDrawnLinesRef.current = nextLines
+    setAdvDrawnLines(nextLines)
+  }
   const [advLineCounter, setAdvLineCounter] = useState(1)
   const [advSelection, setAdvSelection] = useState<SelectionGrid | null>(null)
   const [advSelectedPanels, setAdvSelectedPanels] = useState<string[]>([])
@@ -178,7 +190,8 @@ export function PixelMapAdvancedSection({
   const clampedTargetPort = Math.max(1, Math.min(targetPort, availableActivePorts))
 
   function resetCanvasRouting() {
-    setAdvDrawnLines([])
+    commitAdvDrawnLines([])
+    setPreviewDrawnLines([])
     setAdvLineCounter(1)
     setAdvSelection(null)
     setAdvSelectedPanels([])
@@ -427,6 +440,510 @@ export function PixelMapAdvancedSection({
     ],
   )
 
+  function getLinePanelKeys(line: DrawnLine): string[] {
+    if (line.panelKeys && line.panelKeys.length > 0) return line.panelKeys
+    return traceSegmentPanelKeys({
+      x1: line.x1,
+      y1: line.y1,
+      x2: line.x2,
+      y2: line.y2,
+      panelPxWidth: resolvedRef.cabPxW,
+      panelPxHeight: resolvedRef.cabPxH,
+      columns: resolvedRef.columns,
+      rows: resolvedRef.rows,
+      disabledPanels: resolvedRef.disabledPanels,
+      mergedPanels: resolvedRef.mergedPanels,
+    })
+  }
+
+  function collectPortPanelKeys(lines: DrawnLine[], procIndex: number, portNum: number): string[] {
+    const entry = customPortMap[`${procIndex}:${portNum}`]
+    const seen = new Set<string>(entry?.keys ?? [])
+    const keys = [...seen]
+    for (const line of lines) {
+      if ((line.processorIndex ?? 1) !== procIndex || (line.portNumber ?? line.startNumber) !== portNum) continue
+      for (const k of getLinePanelKeys(line)) {
+        if (seen.has(k)) continue
+        seen.add(k)
+        keys.push(k)
+      }
+    }
+    return keys
+  }
+
+  function computeOccupiedOwners(
+    lines: DrawnLine[],
+    portMap: Record<string, { keys: string[]; presetId: TopologyPresetId; summary: SmartChainSummary }>,
+  ) {
+    const owners = new Map<string, { procIndex: number; portNum: number }>()
+    for (const line of lines) {
+      const procIndex = line.processorIndex ?? 1
+      const portNum = line.portNumber ?? line.startNumber ?? 1
+      for (const key of getLinePanelKeys(line)) {
+        if (!owners.has(key)) owners.set(key, { procIndex, portNum })
+      }
+    }
+    for (const [entryKey, entry] of Object.entries(portMap)) {
+      const [pStr, portStr] = entryKey.split(':')
+      const procIndex = Number(pStr) || 1
+      const portNum = Number(portStr) || 1
+      for (const key of entry.keys) {
+        if (!owners.has(key)) owners.set(key, { procIndex, portNum })
+      }
+    }
+    return owners
+  }
+
+  function findPortHead(lines: DrawnLine[], procIndex: number, portNum: number) {
+    let lastLine: DrawnLine | undefined
+    for (let i = lines.length - 1; i >= 0; i -= 1) {
+      const l = lines[i]
+      if ((l.processorIndex ?? 1) === procIndex && (l.portNumber ?? l.startNumber) === portNum) {
+        lastLine = l
+        break
+      }
+    }
+    if (!lastLine) return null
+    const col = Math.max(0, Math.min(resolvedRef.columns - 1, Math.floor(lastLine.x2 / Math.max(1, resolvedRef.cabPxW))))
+    const row = Math.max(0, Math.min(resolvedRef.rows - 1, Math.floor(lastLine.y2 / Math.max(1, resolvedRef.cabPxH))))
+    return getTileCenterCoords(col, row, resolvedRef.cabPxW, resolvedRef.cabPxH, resolvedRef.mergedPanels)
+  }
+
+  const occupiedPanelOwners = useMemo(
+    () => computeOccupiedOwners(advDrawnLines, customPortMap),
+    [advDrawnLines, customPortMap, resolvedRef],
+  )
+
+  const activePortHead = useMemo(
+    () => findPortHead(advDrawnLines, clampedTargetProcIndex, clampedTargetPort),
+    [advDrawnLines, clampedTargetProcIndex, clampedTargetPort, resolvedRef],
+  )
+
+  function validateOrderedKeysForPort(
+    orderedKeys: string[],
+    startsFromOwnHead: boolean,
+    currentLines: DrawnLine[] = advDrawnLinesRef.current,
+    currentOwners: Map<string, { procIndex: number; portNum: number }> = occupiedPanelOwners,
+  ): { ok: true; newKeys: string[]; combinedKeys: string[] } | { ok: false; reason: string } {
+    const disabledSet = new Set(resolvedRef.disabledPanels)
+    const keysToCheck = startsFromOwnHead ? orderedKeys.slice(1) : orderedKeys
+    const seenNew = new Set<string>()
+
+    for (const k of keysToCheck) {
+      if (disabledSet.has(k)) {
+        return { ok: false, reason: 'Disabled LED cabinet cannot receive a data signal patch.' }
+      }
+      if (seenNew.has(k)) {
+        return { ok: false, reason: 'Data path cannot loop back onto itself — only 1 data patch allowed per panel.' }
+      }
+      seenNew.add(k)
+      const owner = currentOwners.get(k)
+      if (owner) {
+        const ownerLabel = rigUnits.length > 1 ? `P${owner.procIndex}·Port ${owner.portNum}` : `Port ${owner.portNum}`
+        const [cStr, rStr] = k.split(',')
+        return {
+          ok: false,
+          reason: `Cabinet ${Number(rStr) + 1},${Number(cStr) + 1} already has a data patch (${ownerLabel}) — only 1 data patch allowed per LED panel.`,
+        }
+      }
+    }
+
+    const existingKeys = collectPortPanelKeys(currentLines, clampedTargetProcIndex, clampedTargetPort)
+    const combinedKeys = [...new Set([...existingKeys, ...keysToCheck])]
+    const candidateCap = calculateTileSelectionCapacity({
+      selectedKeys: combinedKeys,
+      columns: resolvedRef.columns,
+      rows: resolvedRef.rows,
+      panelPxWidth: resolvedRef.cabPxW,
+      panelPxHeight: resolvedRef.cabPxH,
+      disabledPanels: resolvedRef.disabledPanels,
+      mergedPanels: resolvedRef.mergedPanels,
+      maxPixelsPerPort: targetRigUnit.effectivePixelsPerPort,
+    })
+    const portPrefix = rigUnits.length > 1 ? `P${clampedTargetProcIndex}·Port ${clampedTargetPort}` : `Port ${clampedTargetPort}`
+    const hasCap = targetRigUnit.effectivePixelsPerPort > 0 || targetRigUnit.effectiveMaximumPixels > 0
+    const budgetPx = targetPortBudgetPx
+    if (enforcePortLimit && hasCap && keysToCheck.length > 0 && candidateCap.totalPixels > budgetPx) {
+      return {
+        ok: false,
+        reason: `${portPrefix} budget (${budgetPx.toLocaleString()} px free) exceeded by ${(candidateCap.totalPixels - budgetPx).toLocaleString()} px — switch to another port or draw a shorter span.`,
+      }
+    }
+    return { ok: true, newKeys: keysToCheck, combinedKeys }
+  }
+
+  const previewInspection = useMemo(() => {
+    if (previewDrawnLines.length === 0) return { capacity: null, conflict: undefined as string | undefined }
+    const orderedKeys: string[] = []
+    const seen = new Set<string>()
+    for (const line of previewDrawnLines) {
+      for (const k of getLinePanelKeys(line)) {
+        if (seen.has(k)) continue
+        seen.add(k)
+        orderedKeys.push(k)
+      }
+    }
+    const startsFromOwnHead = Boolean(activePortHead && orderedKeys[0] === activePortHead.key)
+    const validation = validateOrderedKeysForPort(orderedKeys, startsFromOwnHead)
+    const existing = collectPortPanelKeys(advDrawnLines, clampedTargetProcIndex, clampedTargetPort)
+    const addedKeys = startsFromOwnHead ? orderedKeys.slice(1) : orderedKeys
+    const combined = [...new Set([...existing, ...addedKeys])]
+    const capacity = calculateTileSelectionCapacity({
+      selectedKeys: combined,
+      columns: resolvedRef.columns,
+      rows: resolvedRef.rows,
+      panelPxWidth: resolvedRef.cabPxW,
+      panelPxHeight: resolvedRef.cabPxH,
+      disabledPanels: resolvedRef.disabledPanels,
+      mergedPanels: resolvedRef.mergedPanels,
+      maxPixelsPerPort: targetRigUnit.effectivePixelsPerPort,
+    })
+    return { capacity, conflict: validation.ok ? undefined : validation.reason }
+  }, [
+    previewDrawnLines,
+    advDrawnLines,
+    customPortMap,
+    occupiedPanelOwners,
+    activePortHead,
+    clampedTargetProcIndex,
+    clampedTargetPort,
+    resolvedRef,
+    targetRigUnit.effectivePixelsPerPort,
+    targetRigUnit.effectiveMaximumPixels,
+    enforcePortLimit,
+    targetPortBudgetPx,
+  ])
+  const previewCapacity = previewInspection.capacity
+  const previewConflict = previewInspection.conflict
+
+  function syncPortSummaryAfterManualEdit(nextLines: DrawnLine[], affectedProc: number, affectedPort: number) {
+    const remainingKeys = collectPortPanelKeys(nextLines, affectedProc, affectedPort)
+    const remainingLinesForPort = nextLines.filter(
+      (line) => (line.processorIndex ?? 1) === affectedProc && (line.portNumber ?? line.startNumber) === affectedPort,
+    )
+    setSmartSummary((current) => {
+      const filtered = current.filter(
+        (item) => !((item.processorIndex ?? 1) === affectedProc && item.portNumber === affectedPort),
+      )
+      if (remainingLinesForPort.length === 0 || remainingKeys.length === 0) {
+        return filtered
+      }
+      const unit = rigUnits.find((u) => u.index === affectedProc) ?? targetRigUnit
+      const cap = calculateTileSelectionCapacity({
+        selectedKeys: remainingKeys,
+        columns: resolvedRef.columns,
+        rows: resolvedRef.rows,
+        panelPxWidth: resolvedRef.cabPxW,
+        panelPxHeight: resolvedRef.cabPxH,
+        disabledPanels: resolvedRef.disabledPanels,
+        mergedPanels: resolvedRef.mergedPanels,
+        maxPixelsPerPort: unit.effectivePixelsPerPort,
+      })
+      const updatedEntry: SmartChainSummary = {
+        portNumber: affectedPort,
+        processorIndex: affectedProc,
+        processorName: unit.name,
+        panelCount: cap.panelCount,
+        pixels: cap.totalPixels,
+        color: remainingLinesForPort[0]?.color ?? getPortColor(affectedPort, affectedProc),
+      }
+      return [...filtered, updatedEntry].sort(
+        (a, b) => (a.processorIndex ?? 1) - (b.processorIndex ?? 1) || a.portNumber - b.portNumber,
+      )
+    })
+  }
+
+  function handleAddManualLines(rawLines: DrawnLine[]) {
+    if (rawLines.length === 0) return
+    const orderedKeys: string[] = []
+    const seen = new Set<string>()
+    for (const line of rawLines) {
+      for (const k of getLinePanelKeys(line)) {
+        if (seen.has(k)) continue
+        seen.add(k)
+        orderedKeys.push(k)
+      }
+    }
+    if (orderedKeys.length === 0) return
+
+    const currentLines = advDrawnLinesRef.current
+    const currentHead = findPortHead(currentLines, clampedTargetProcIndex, clampedTargetPort)
+    const currentOwners = computeOccupiedOwners(currentLines, customPortMap)
+    const startsFromOwnHead = Boolean(currentHead && orderedKeys[0] === currentHead.key)
+    const validation = validateOrderedKeysForPort(orderedKeys, startsFromOwnHead, currentLines, currentOwners)
+    if (!validation.ok) {
+      setPortLimitWarning(validation.reason)
+      return
+    }
+    if (startsFromOwnHead && orderedKeys.length === 1) {
+      setPortLimitWarning(undefined)
+      return
+    }
+
+    const lineColor = advDrawing.autoPortColor !== false
+      ? getPortColor(clampedTargetPort, clampedTargetProcIndex)
+      : rawLines[0].color
+    const badgeText = rigUnits.length > 1 ? `P${clampedTargetProcIndex}·${clampedTargetPort}` : `P${clampedTargetPort}`
+
+    // Replace a lone 1-cabinet start anchor dot seamlessly when chaining forward from it
+    const lastIdx = currentLines.length - 1
+    const lastLine = lastIdx >= 0 ? currentLines[lastIdx] : undefined
+    const replacingAnchorDot = Boolean(
+      startsFromOwnHead &&
+      lastLine &&
+      (lastLine.processorIndex ?? 1) === clampedTargetProcIndex &&
+      (lastLine.portNumber ?? lastLine.startNumber) === clampedTargetPort &&
+      lastLine.x1 === lastLine.x2 &&
+      lastLine.y1 === lastLine.y2,
+    )
+    const baseLines = replacingAnchorDot ? currentLines.slice(0, -1) : currentLines
+    const hasExistingBadge = baseLines.some(
+      (line) =>
+        (line.processorIndex ?? 1) === clampedTargetProcIndex &&
+        (line.portNumber ?? line.startNumber) === clampedTargetPort &&
+        (line.startNumber !== undefined || Boolean(line.badgeLabel)),
+    )
+
+    const enriched: DrawnLine[] = rawLines.map((rawLine, idx) => ({
+      ...rawLine,
+      color: lineColor,
+      portNumber: clampedTargetPort,
+      processorIndex: clampedTargetProcIndex,
+      panelKeys: getLinePanelKeys(rawLine),
+      ...(idx === 0 && !hasExistingBadge
+        ? { startNumber: clampedTargetPort, badgeLabel: badgeText }
+        : {}),
+    }))
+
+    const nextLines = [...baseLines, ...enriched]
+    commitAdvDrawnLines(nextLines)
+    setPortLimitWarning(undefined)
+    syncPortSummaryAfterManualEdit(nextLines, clampedTargetProcIndex, clampedTargetPort)
+  }
+
+  function handleCanvasClickCell(cell: { col: number; row: number; x: number; y: number }) {
+    const clickedTile = getTileCenterCoords(cell.col, cell.row, resolvedRef.cabPxW, resolvedRef.cabPxH, resolvedRef.mergedPanels)
+    const currentHead = findPortHead(advDrawnLinesRef.current, clampedTargetProcIndex, clampedTargetPort)
+    const lineColor = advDrawing.autoPortColor !== false
+      ? getPortColor(clampedTargetPort, clampedTargetProcIndex)
+      : advDrawing.color
+    if (!currentHead) {
+      handleAddManualLines([{
+        x1: clickedTile.x,
+        y1: clickedTile.y,
+        x2: clickedTile.x,
+        y2: clickedTile.y,
+        color: lineColor,
+        width: advDrawing.width,
+        arrowStart: false,
+        arrowEnd: false,
+        panelKeys: [clickedTile.key],
+      }])
+      return
+    }
+    if (clickedTile.key === currentHead.key) return
+
+    const isDirectNeighbor =
+      (clickedTile.row === currentHead.row && (clickedTile.col === currentHead.col + currentHead.colSpan || clickedTile.col + clickedTile.colSpan === currentHead.col)) ||
+      (clickedTile.col === currentHead.col && (clickedTile.row === currentHead.row + currentHead.rowSpan || clickedTile.row + clickedTile.rowSpan === currentHead.row))
+    handleAddManualLines([{
+      x1: currentHead.x,
+      y1: currentHead.y,
+      x2: clickedTile.x,
+      y2: clickedTile.y,
+      color: lineColor,
+      width: advDrawing.width,
+      arrowStart: advDrawing.arrowStart,
+      arrowEnd: advDrawing.arrowEnd,
+      panelKeys: [currentHead.key, clickedTile.key],
+      ...(!isDirectNeighbor ? { isContinuityLink: true } : {}),
+    }])
+  }
+
+  function handleArrowStep(dx: number, dy: number) {
+    const currentLines = advDrawnLinesRef.current
+    const currentHead = findPortHead(currentLines, clampedTargetProcIndex, clampedTargetPort)
+    const currentOwners = computeOccupiedOwners(currentLines, customPortMap)
+    const lineColor = advDrawing.autoPortColor !== false
+      ? getPortColor(clampedTargetPort, clampedTargetProcIndex)
+      : advDrawing.color
+    const badgeText = rigUnits.length > 1 ? `P${clampedTargetProcIndex}·${clampedTargetPort}` : `P${clampedTargetPort}`
+
+    if (!currentHead) {
+      const disabledSet = new Set(resolvedRef.disabledPanels)
+      let startTile: ReturnType<typeof getTileCenterCoords> | null = null
+      for (let r = 0; r < resolvedRef.rows && !startTile; r += 1) {
+        for (let c = 0; c < resolvedRef.columns; c += 1) {
+          const tile = getTileCenterCoords(c, r, resolvedRef.cabPxW, resolvedRef.cabPxH, resolvedRef.mergedPanels)
+          if (!disabledSet.has(tile.key) && !currentOwners.has(tile.key)) {
+            startTile = tile
+            break
+          }
+        }
+      }
+      if (!startTile) {
+        setPortLimitWarning('All active cabinets already have a data patch — clear a port before patching.')
+        return
+      }
+      const nextCol = dx > 0 ? startTile.col + startTile.colSpan : dx < 0 ? startTile.col - 1 : startTile.col
+      const nextRow = dy > 0 ? startTile.row + startTile.rowSpan : dy < 0 ? startTile.row - 1 : startTile.row
+      if (nextCol >= 0 && nextCol < resolvedRef.columns && nextRow >= 0 && nextRow < resolvedRef.rows) {
+        const nextTile = getTileCenterCoords(nextCol, nextRow, resolvedRef.cabPxW, resolvedRef.cabPxH, resolvedRef.mergedPanels)
+        const validation = validateOrderedKeysForPort([startTile.key, nextTile.key], false, currentLines, currentOwners)
+        if (validation.ok) {
+          handleAddManualLines([{
+            x1: startTile.x,
+            y1: startTile.y,
+            x2: nextTile.x,
+            y2: nextTile.y,
+            color: lineColor,
+            width: advDrawing.width,
+            arrowStart: advDrawing.arrowStart,
+            arrowEnd: advDrawing.arrowEnd,
+            panelKeys: [startTile.key, nextTile.key],
+          }])
+          return
+        }
+      }
+      handleAddManualLines([{
+        x1: startTile.x,
+        y1: startTile.y,
+        x2: startTile.x,
+        y2: startTile.y,
+        color: lineColor,
+        width: advDrawing.width,
+        arrowStart: false,
+        arrowEnd: false,
+        panelKeys: [startTile.key],
+      }])
+      return
+    }
+
+    const nextCol = dx > 0 ? currentHead.col + currentHead.colSpan : dx < 0 ? currentHead.col - 1 : currentHead.col
+    const nextRow = dy > 0 ? currentHead.row + currentHead.rowSpan : dy < 0 ? currentHead.row - 1 : currentHead.row
+    if (nextCol < 0 || nextCol >= resolvedRef.columns || nextRow < 0 || nextRow >= resolvedRef.rows) {
+      setPortLimitWarning('Reached edge of LED screen — turn along another axis or switch port.')
+      return
+    }
+    const nextTile = getTileCenterCoords(nextCol, nextRow, resolvedRef.cabPxW, resolvedRef.cabPxH, resolvedRef.mergedPanels)
+    const validation = validateOrderedKeysForPort([currentHead.key, nextTile.key], true, currentLines, currentOwners)
+    if (!validation.ok) {
+      setPortLimitWarning(validation.reason)
+      return
+    }
+
+    let lastPortLineIdx = -1
+    for (let i = currentLines.length - 1; i >= 0; i -= 1) {
+      const l = currentLines[i]
+      if ((l.processorIndex ?? 1) === clampedTargetProcIndex && (l.portNumber ?? l.startNumber) === clampedTargetPort) {
+        lastPortLineIdx = i
+        break
+      }
+    }
+    const lastLine = lastPortLineIdx >= 0 ? currentLines[lastPortLineIdx] : undefined
+    if (lastLine) {
+      const isDot = lastLine.x1 === lastLine.x2 && lastLine.y1 === lastLine.y2
+      const segDx = lastLine.x2 - lastLine.x1
+      const segDy = lastLine.y2 - lastLine.y1
+      const sameHorizontal = !isDot && !lastLine.isContinuityLink && dy === 0 && segDy === 0 && Math.sign(segDx) === Math.sign(dx)
+      const sameVertical = !isDot && !lastLine.isContinuityLink && dx === 0 && segDx === 0 && Math.sign(segDy) === Math.sign(dy)
+      if (isDot || sameHorizontal || sameVertical) {
+        const updatedLine: DrawnLine = {
+          ...lastLine,
+          x2: nextTile.x,
+          y2: nextTile.y,
+          arrowEnd: advDrawing.arrowEnd,
+          panelKeys: [...new Set([...(getLinePanelKeys(lastLine)), nextTile.key])],
+        }
+        const nextLines = currentLines.map((item, idx) => (idx === lastPortLineIdx ? updatedLine : item))
+        commitAdvDrawnLines(nextLines)
+        setPortLimitWarning(undefined)
+        syncPortSummaryAfterManualEdit(nextLines, clampedTargetProcIndex, clampedTargetPort)
+        return
+      }
+    }
+
+    const hasBadge = currentLines.some(
+      (line) =>
+        (line.processorIndex ?? 1) === clampedTargetProcIndex &&
+        (line.portNumber ?? line.startNumber) === clampedTargetPort &&
+        (line.startNumber !== undefined || Boolean(line.badgeLabel)),
+    )
+    const nextSegment: DrawnLine = {
+      x1: currentHead.x,
+      y1: currentHead.y,
+      x2: nextTile.x,
+      y2: nextTile.y,
+      color: lineColor,
+      width: advDrawing.width,
+      arrowStart: false,
+      arrowEnd: advDrawing.arrowEnd,
+      portNumber: clampedTargetPort,
+      processorIndex: clampedTargetProcIndex,
+      panelKeys: [currentHead.key, nextTile.key],
+      ...(!hasBadge ? { startNumber: clampedTargetPort, badgeLabel: badgeText } : {}),
+    }
+    const nextLines = [...currentLines, nextSegment]
+    commitAdvDrawnLines(nextLines)
+    setPortLimitWarning(undefined)
+    syncPortSummaryAfterManualEdit(nextLines, clampedTargetProcIndex, clampedTargetPort)
+  }
+
+  function handleStepBack() {
+    const currentLines = advDrawnLinesRef.current
+    let lastPortLineIdx = -1
+    for (let i = currentLines.length - 1; i >= 0; i -= 1) {
+      const l = currentLines[i]
+      if ((l.processorIndex ?? 1) === clampedTargetProcIndex && (l.portNumber ?? l.startNumber) === clampedTargetPort) {
+        lastPortLineIdx = i
+        break
+      }
+    }
+    if (lastPortLineIdx < 0) return
+    const targetLine = currentLines[lastPortLineIdx]
+    const keys = getLinePanelKeys(targetLine)
+    const earlierPortLineExists = currentLines.some(
+      (l, idx) => idx < lastPortLineIdx && (l.processorIndex ?? 1) === clampedTargetProcIndex && (l.portNumber ?? l.startNumber) === clampedTargetPort,
+    )
+
+    let nextLines: DrawnLine[]
+    if (keys.length > 2) {
+      const trimmedKeys = keys.slice(0, -1)
+      const [cStr, rStr] = trimmedKeys[trimmedKeys.length - 1].split(',')
+      const tailTile = getTileCenterCoords(Number(cStr), Number(rStr), resolvedRef.cabPxW, resolvedRef.cabPxH, resolvedRef.mergedPanels)
+      const shortened: DrawnLine = { ...targetLine, x2: tailTile.x, y2: tailTile.y, panelKeys: trimmedKeys }
+      nextLines = currentLines.map((item, idx) => (idx === lastPortLineIdx ? shortened : item))
+    } else if (keys.length === 2 && !earlierPortLineExists) {
+      const anchorOnly: DrawnLine = {
+        ...targetLine,
+        x2: targetLine.x1,
+        y2: targetLine.y1,
+        arrowEnd: false,
+        panelKeys: [keys[0]],
+      }
+      nextLines = currentLines.map((item, idx) => (idx === lastPortLineIdx ? anchorOnly : item))
+    } else {
+      nextLines = currentLines.filter((_, idx) => idx !== lastPortLineIdx)
+    }
+    commitAdvDrawnLines(nextLines)
+    setPortLimitWarning(undefined)
+    syncPortSummaryAfterManualEdit(nextLines, clampedTargetProcIndex, clampedTargetPort)
+  }
+
+  function handleUndoManualLine() {
+    const currentLines = advDrawnLinesRef.current
+    if (currentLines.length === 0) return
+    const removed = currentLines[currentLines.length - 1]
+    const nextLines = currentLines.slice(0, -1)
+    commitAdvDrawnLines(nextLines)
+    setPortLimitWarning(undefined)
+    const remProc = removed.processorIndex ?? 1
+    const remPort = removed.portNumber ?? removed.startNumber
+    if (remPort !== undefined) {
+      syncPortSummaryAfterManualEdit(nextLines, remProc, remPort)
+    }
+  }
+
   function handleAdvSelectedPanelsChange(candidateKeys: string[]) {
     const budgetPx = targetPortBudgetPx
     const portPrefix = rigUnits.length > 1 ? `P${clampedTargetProcIndex}·Port ${clampedTargetPort}` : `Port ${clampedTargetPort}`
@@ -474,12 +991,21 @@ export function PixelMapAdvancedSection({
     const portLabel = rigUnits.length > 1 ? `P${procIndex}·Port ${portNum}` : `Port ${portNum}`
     const badgeLabel = rigUnits.length > 1 ? `P${procIndex}·${portNum}` : undefined
 
+    const nonOverlappingKeys = candidateKeys.filter((k) => {
+      const owner = occupiedPanelOwners.get(k)
+      return !owner || (owner.procIndex === procIndex && owner.portNum === portNum)
+    })
+    if (nonOverlappingKeys.length === 0) {
+      setPortLimitWarning(`Selected cabinets already have a data patch on another port — clear that port first (1 data patch per panel).`)
+      return
+    }
+
     const fitted = enforcePortLimit && hasCeiling
       ? budgetPx === 0
-        ? { acceptedKeys: [] as string[], blockedCount: candidateKeys.length, acceptedPixels: 0, candidatePixels: 0 }
+        ? { acceptedKeys: [] as string[], blockedCount: nonOverlappingKeys.length, acceptedPixels: 0, candidatePixels: 0 }
         : fitSelectionToPortLimit({
-            candidateKeys,
-            previousKeys: candidateKeys,
+            candidateKeys: nonOverlappingKeys,
+            previousKeys: nonOverlappingKeys,
             columns: resolvedRef.columns,
             rows: resolvedRef.rows,
             panelPxWidth: resolvedRef.cabPxW,
@@ -489,7 +1015,7 @@ export function PixelMapAdvancedSection({
             maxPixelsPerPort: budgetPx,
           })
       : {
-          acceptedKeys: candidateKeys,
+          acceptedKeys: nonOverlappingKeys,
           blockedCount: 0,
           acceptedPixels: 0,
           candidatePixels: 0,
@@ -506,63 +1032,9 @@ export function PixelMapAdvancedSection({
       setPortLimitWarning(undefined)
     }
 
-    const acceptedSet = new Set(fitted.acceptedKeys)
-    let runningLines = existingLines
-    const nextMap: Record<string, { keys: string[]; presetId: TopologyPresetId; summary: SmartChainSummary }> = {}
+    const runningLines = existingLines
+    const nextMap: Record<string, { keys: string[]; presetId: TopologyPresetId; summary: SmartChainSummary }> = { ...prevCustomMap }
     const currentKey = `${procIndex}:${portNum}`
-
-    for (const [entryKey, entry] of Object.entries(prevCustomMap)) {
-      if (entryKey === currentKey) continue
-      const [pStr, portStr] = entryKey.split(':')
-      const otherProc = Number(pStr) || 1
-      const otherPort = Number(portStr) || 1
-      const remainingKeys = entry.keys.filter((k) => !acceptedSet.has(k))
-      if (remainingKeys.length === 0) {
-        runningLines = runningLines.filter(
-          (line) => !(line.portNumber === otherPort && (line.processorIndex ?? 1) === otherProc),
-        )
-        continue
-      }
-      if (remainingKeys.length !== entry.keys.length) {
-        const otherCoords = remainingKeys.map((k) => { const [c, r] = k.split(',').map(Number); return { c, r } })
-        const otherBox: SelectionGrid = {
-          startCol: Math.min(...otherCoords.map((item) => item.c)),
-          endCol: Math.max(...otherCoords.map((item) => item.c)),
-          startRow: Math.min(...otherCoords.map((item) => item.r)),
-          endRow: Math.max(...otherCoords.map((item) => item.r)),
-        }
-        const otherUnit = rigUnits.find((u) => u.index === otherProc)
-        const otherCap = otherUnit?.effectivePixelsPerPort ?? 0
-        const rebuilt = buildTopologyLines({
-          topologyId: entry.presetId,
-          selection: otherBox,
-          panelPxWidth: resolvedRef.cabPxW,
-          panelPxHeight: resolvedRef.cabPxH,
-          disabledPanels: resolvedRef.disabledPanels,
-          mergedPanels: resolvedRef.mergedPanels,
-          existingLines: runningLines,
-          lineCounter: otherPort,
-          color: advDrawing.color,
-          width: advDrawing.width,
-          useSmartPortSplit: true,
-          maxPixelsPerPort: enforcePortLimit && otherCap > 0 ? otherCap : undefined,
-          includedPanelKeys: remainingKeys,
-          fixedPortNumber: otherPort,
-          fixedProcessorIndex: otherProc,
-          badgeLabel: rigUnits.length > 1 ? `P${otherProc}·${otherPort}` : undefined,
-        })
-        runningLines = rebuilt.nextLines
-        if (rebuilt.chainsSummary[0]) {
-          nextMap[entryKey] = {
-            keys: remainingKeys,
-            presetId: entry.presetId,
-            summary: { ...rebuilt.chainsSummary[0], processorIndex: otherProc, processorName: otherUnit?.name ?? `Processor ${otherProc}` },
-          }
-        }
-      } else {
-        nextMap[entryKey] = entry
-      }
-    }
 
     const coords = fitted.acceptedKeys.map((k) => {
       const [c, r] = k.split(',').map(Number)
@@ -621,7 +1093,7 @@ export function PixelMapAdvancedSection({
     for (const [keyStr, entry] of Object.entries(nextMap)) {
       mergedSummary.set(keyStr, entry.summary)
     }
-    setAdvDrawnLines(nextLines)
+    commitAdvDrawnLines(nextLines)
     setCustomPortMap(nextMap)
     setUnroutedPanels(0)
     setSmartSummary(
@@ -673,7 +1145,7 @@ export function PixelMapAdvancedSection({
       } else {
         setPortLimitWarning(undefined)
       }
-      setAdvDrawnLines(nextLines)
+      commitAdvDrawnLines(nextLines)
       setAdvLineCounter(nextCounter)
       setCustomPortMap({})
       setSmartSummary(taggedSummary)
@@ -703,7 +1175,7 @@ export function PixelMapAdvancedSection({
       zoneSplitMode: rigForRun.length > 1 ? zoneMode : 'left-right',
       straightLinePerPort: mode === 'row-per-port' || (mode === 'auto-port' && zoneMode !== 'sequential'),
     })
-    setAdvDrawnLines(routed.lines)
+    commitAdvDrawnLines(routed.lines)
     setAdvLineCounter(1)
     setCustomPortMap({})
     setSmartSummary(routed.chainsSummary)
@@ -727,7 +1199,7 @@ export function PixelMapAdvancedSection({
   }
 
   function applyAdvTopology(presetId: TopologyPresetId) {
-    if (smartMode === 'custom-port') {
+    if (smartMode === 'custom-port' || (!advSelection && advSelectedPanels.length > 0)) {
       const currentKey = `${clampedTargetProcIndex}:${clampedTargetPort}`
       const keysToRoute = advSelectedPanels.length > 0
         ? advSelectedPanels
@@ -743,7 +1215,7 @@ export function PixelMapAdvancedSection({
         presetId,
         keysToRoute,
         targetPortBudgetPx,
-        advDrawnLines,
+        advDrawnLinesRef.current,
         customPortMap,
       )
       setAdvSelectedPanels([])
@@ -775,7 +1247,7 @@ export function PixelMapAdvancedSection({
     )
     const nextMap = { ...customPortMap }
     delete nextMap[entryKey]
-    setAdvDrawnLines(nextLines)
+    commitAdvDrawnLines(nextLines)
     setCustomPortMap(nextMap)
     setSmartSummary((current) =>
       current.filter((item) => !(item.portNumber === portNum && (item.processorIndex ?? 1) === procIndex)),
@@ -1034,6 +1506,118 @@ export function PixelMapAdvancedSection({
     )
   }
 
+  function buildLiveEngineeringSummary(): WiringEngineeringSnapshot {
+    const matchedProc = findProcessorProfileByModel(editedRigUnit.model)
+    const multiRigTotalMaxPx = rigUnits.reduce((sum, u) => sum + u.effectiveMaximumPixels, 0)
+    const multiRigActivePorts = rigUnits.reduce((sum, u) => sum + u.activePorts, 0)
+    const effectiveUtilizationPct =
+      (rigUnits.length > 1 || mappingScope === 'multi-display') && multiRigTotalMaxPx > 0
+        ? Number(((resolvedCanvasPixels / multiRigTotalMaxPx) * 100).toFixed(1))
+        : processorLoad.status === 'planning'
+          ? Number((processorLoad.utilization * 100).toFixed(1))
+          : 0
+
+    return {
+      confidence: processorPlan.confidence,
+      processorModel: editedRigUnit.model,
+      refreshRateHz: editedRigUnit.refreshRateHz,
+      bitDepth: editedRigUnit.bitDepth,
+      effectiveMaximumPixels: editedRigUnit.effectiveMaximumPixels,
+      effectivePixelsPerPort: editedRigUnit.effectivePixelsPerPort,
+      ...(rigUnits.length > 1
+        ? {
+            rigUnitCount: rigUnits.length,
+            rigCombinedMaxPixels: multiRigTotalMaxPx,
+            rigCombinedActivePorts: multiRigActivePorts,
+          }
+        : {}),
+      portSummary: matchedProc?.portSummary,
+      canvasCapacity: matchedProc?.canvasCapacity,
+      minInputPx:
+        matchedProc?.minWidthPx && matchedProc?.minHeightPx
+          ? `${matchedProc.minWidthPx}×${matchedProc.minHeightPx} px`
+          : undefined,
+      maximumPixels: editedRigUnit.maximumPixels,
+      maximumPixelsPerPort: editedRigUnit.maximumPixelsPerPort,
+      outputPorts: editedRigUnit.outputPorts,
+      sparePorts: editedRigUnit.sparePorts,
+      pixelLoad:
+        rigUnits.length > 1 || mappingScope === 'multi-display'
+          ? resolvedCanvasPixels
+          : processorLoad.totalPixels,
+      utilizationPct: effectiveUtilizationPct,
+      portsRequired: processorLoad.portsRequired,
+      activePorts:
+        rigUnits.length > 1 ? multiRigActivePorts : processorLoad.portsAvailable,
+      processorNotices: processorLoad.notices ? [...processorLoad.notices] : [],
+      processorWarnings: [...processorLoad.warnings],
+      processorNote:
+        'Planning check only · confirm processor model, receiving cards, scan mode, bit depth, and manufacturer limits.',
+
+      portPlanStatus: portAssignment.status,
+      requiredChains: engineering.chainsRequired,
+      availableActivePorts:
+        rigUnits.length > 1 ? multiRigActivePorts : engineering.availableActivePorts,
+      portAssignments: portAssignment.assignments.map((a) => ({ chain: a.chain, port: a.port })),
+      portSparePorts: [...portAssignment.sparePorts],
+      portPlanWarnings: [...portAssignment.warnings],
+      signalWarnings:
+        portAssignment.status !== 'blocked'
+          ? [...engineering.warnings, ...portAssignment.warnings]
+          : [],
+      ...(smartSummary.length > 0
+        ? {
+            routedPortSummary: smartSummary.map((entry) => ({
+              processorIndex: entry.processorIndex,
+              portNumber: entry.portNumber,
+              panelCount: entry.panelCount,
+              pixels: entry.pixels,
+            })),
+          }
+        : {}),
+
+      dataCables: cablePlan.dataCableCount,
+      powerCables: cablePlan.powerCableCount,
+      dataLengthM: Number(cablePlan.totalDataLengthM.toFixed(1)),
+      powerLengthM: Number(cablePlan.powerLengthM.toFixed(1)),
+      cableNote:
+        'Planning estimate · confirm physical routing and manufacturer cable limits before installation.',
+
+      powerBasisLabel: formatPowerBasisLabel(pixelSettings.powerBasis),
+      powerMaxW: pixelSettings.powerMaximum,
+      circuitAmps: pixelSettings.circuitAmps ?? 32,
+      circuitUtilizationPct: Math.round((pixelSettings.circuitUtilizationLimit ?? 0.8) * 100),
+      powerStatus: powerLoad.status,
+      powerMaximumW: powerLoad.maximumWatts,
+      powerTypicalW: powerLoad.typicalWatts ?? null,
+      powerPlannedMaxW: powerLoad.plannedMaximumWatts,
+      powerCurrentA: powerLoad.maximumCurrentA,
+      powerWarnings: [...powerLoad.warnings],
+      powerNote:
+        'Planning estimate · electrical design requires verified product data and qualified review.',
+
+      ...(circuitPlan
+        ? {
+            circuitEstimate: {
+              circuitsRequired: circuitPlan.circuitsRequired,
+              currentPerCircuitA: Number(circuitPlan.currentPerCircuitA.toFixed(1)),
+              basisLabel: `${pixelSettings.circuitAmps ?? 32} A @ ${Math.round((pixelSettings.circuitUtilizationLimit ?? 0.8) * 100)}%`,
+              note:
+                circuitPlan.warnings.join(' ') ||
+                'Distribute load evenly; verify phase balance, protective devices, cable sizing, and local code with a qualified electrician.',
+            },
+          }
+        : {}),
+
+      supportStatus: supportLoad.status,
+      displayWeightKg: Number(supportLoad.displayWeightKg.toFixed(1)),
+      designWeightKg: Number(supportLoad.designWeightKg.toFixed(1)),
+      supportWarnings: [...supportLoad.warnings],
+      supportNote:
+        'Planning estimate · not structural approval; verify with a qualified engineer.',
+    }
+  }
+
   function buildWiringPayload(base: SentPixelMapPayload): SentPixelMapPayload {
     return {
       ...base,
@@ -1053,6 +1637,7 @@ export function PixelMapAdvancedSection({
         drawnLines: structuredClone(advDrawnLines),
         lineCounter: advLineCounter,
         advDrawing: structuredClone(advDrawing),
+        engineeringSummary: buildLiveEngineeringSummary(),
         settings: structuredClone({
           ...pixelSettings,
           disabledPanels: [...resolvedRef.disabledPanels],
@@ -1377,15 +1962,13 @@ export function PixelMapAdvancedSection({
               <div className="pixel-map-toolbar" aria-label="Topology and advanced settings">
                 <label>Pattern<select value={pixelSettings.pattern} onChange={(event) => onUpdateSettings({ pattern: event.target.value as PixelMapPattern })}><option value="row-major">Row-major</option><option value="serpentine-row">Serpentine rows</option></select></label>
                 <label>Panels / chain<input type="number" min="1" value={pixelSettings.panelsPerChain} onChange={(event) => onUpdateSettings({ panelsPerChain: Number(event.target.value) })} /></label>
-                <label>Data ports<input type="number" min="1" value={editedRigUnit.outputPorts} onChange={(event) => handleEditedUnitPortsChange({ outputPorts: Math.max(1, Number(event.target.value)) })} /></label>
-                <label>Spare ports<input type="number" min="0" value={editedRigUnit.sparePorts} onChange={(event) => handleEditedUnitPortsChange({ sparePorts: Math.max(0, Number(event.target.value)) })} /></label>
               </div>
 
               <PixelMapTopologyTools
                 drawing={advDrawing}
                 onDrawingChange={setAdvDrawing}
                 canUndo={advDrawnLines.length > 0}
-                onUndo={() => setAdvDrawnLines((current) => current.slice(0, -1))}
+                onUndo={handleUndoManualLine}
                 onClearDrawing={() => resetCanvasRouting()}
                 onApplyTopology={applyAdvTopology}
                 smartMode={smartMode}
@@ -1414,6 +1997,7 @@ export function PixelMapAdvancedSection({
                   setPortLimitWarning(undefined)
                 }}
                 portSelectionCapacity={portSelectionCapacity}
+                previewCapacity={previewCapacity}
                 portLimitWarning={portLimitWarning}
                 onClearTargetPort={handleClearTargetPort}
                 onClearSelection={() => {
@@ -1443,8 +2027,27 @@ export function PixelMapAdvancedSection({
                 }
                 exportName={`${resolvedRef.label}-wiring`}
                 lines={advDrawnLines}
-                onAddLine={(line) => setAdvDrawnLines((current) => [...current, line])}
-                drawing={advDrawing}
+                onAddLines={handleAddManualLines}
+                onPreviewLinesChange={setPreviewDrawnLines}
+                onCanvasClickCell={handleCanvasClickCell}
+                onArrowStep={handleArrowStep}
+                onStepBack={handleStepBack}
+                activeCursor={advDrawing.drawMode && activePortHead
+                  ? {
+                      col: activePortHead.col,
+                      row: activePortHead.row,
+                      color: advDrawing.autoPortColor !== false
+                        ? getPortColor(clampedTargetPort, clampedTargetProcIndex)
+                        : advDrawing.color,
+                    }
+                  : null}
+                previewHasConflict={Boolean(previewConflict)}
+                drawing={{
+                  ...advDrawing,
+                  color: advDrawing.autoPortColor !== false
+                    ? getPortColor(clampedTargetPort, clampedTargetProcIndex)
+                    : advDrawing.color,
+                }}
                 selection={advSelection}
                 onSelectionChange={(box) => setAdvSelection(smartMode === 'custom-port' ? null : box)}
                 selectedPanels={advSelectedPanels}
@@ -1454,18 +2057,60 @@ export function PixelMapAdvancedSection({
                 cabinetHeightM={resolvedRef.cabHeightM}
                 unit={resolvedRef.unit}
                 hideTileActions
-                customSelectionBanner={(smartMode === 'custom-port' || advSelectedPanels.length > 0) ? (
-                  <div className="canvas-port-hud" role="status" aria-label="Live port selection meter" aria-live="polite">
-                    <span>
-                      <strong>{rigUnits.length > 1 ? `P${clampedTargetProcIndex}·Port ${clampedTargetPort}` : `Port ${clampedTargetPort}`}</strong> · {portSelectionCapacity.panelCount} selected ·{' '}
-                      <strong>{portSelectionCapacity.totalPixels.toLocaleString()}</strong> / {targetRigUnit.effectivePixelsPerPort.toLocaleString()} px ({portSelectionCapacity.utilizationPct}%)
-                      {' '}— {portSelectionCapacity.remainingPixels >= 0
-                        ? `${portSelectionCapacity.remainingPixels.toLocaleString()} px free (~${portSelectionCapacity.estimatedPanelsRemaining} panels)`
-                        : `Exceeds by ${Math.abs(portSelectionCapacity.remainingPixels).toLocaleString()} px`}
-                    </span>
-                    {portLimitWarning && <strong className="canvas-port-hud-warn">{portLimitWarning}</strong>}
-                  </div>
-                ) : undefined}
+                customSelectionBanner={(() => {
+                  const portPrefix = rigUnits.length > 1 ? `P${clampedTargetProcIndex}·Port ${clampedTargetPort}` : `Port ${clampedTargetPort}`
+                  const portCap = targetRigUnit.effectivePixelsPerPort
+                  const activeWarning = previewConflict ?? portLimitWarning
+                  if (previewCapacity && previewCapacity.panelCount > 0) {
+                    return (
+                      <div className="canvas-port-hud" role="status" aria-label="Live port selection meter" aria-live="polite">
+                        <span>
+                          <strong>{portPrefix}</strong> · {previewCapacity.panelCount} traced ·{' '}
+                          <strong>{previewCapacity.totalPixels.toLocaleString()}</strong> / {portCap.toLocaleString()} px ({previewCapacity.utilizationPct}%)
+                          {' '}— {previewCapacity.remainingPixels >= 0
+                            ? `${previewCapacity.remainingPixels.toLocaleString()} px free (~${previewCapacity.estimatedPanelsRemaining} panels)`
+                            : `Exceeds by ${Math.abs(previewCapacity.remainingPixels).toLocaleString()} px`}
+                        </span>
+                        {activeWarning && <strong className="canvas-port-hud-warn">{activeWarning}</strong>}
+                      </div>
+                    )
+                  }
+                  if (smartMode === 'custom-port' || advSelectedPanels.length > 0) {
+                    return (
+                      <div className="canvas-port-hud" role="status" aria-label="Live port selection meter" aria-live="polite">
+                        <span>
+                          <strong>{portPrefix}</strong> · {portSelectionCapacity.panelCount} selected ·{' '}
+                          <strong>{portSelectionCapacity.totalPixels.toLocaleString()}</strong> / {portCap.toLocaleString()} px ({portSelectionCapacity.utilizationPct}%)
+                          {' '}— {portSelectionCapacity.remainingPixels >= 0
+                            ? `${portSelectionCapacity.remainingPixels.toLocaleString()} px free (~${portSelectionCapacity.estimatedPanelsRemaining} panels)`
+                            : `Exceeds by ${Math.abs(portSelectionCapacity.remainingPixels).toLocaleString()} px`}
+                        </span>
+                        {activeWarning && <strong className="canvas-port-hud-warn">{activeWarning}</strong>}
+                      </div>
+                    )
+                  }
+                  if (advDrawing.drawMode) {
+                    const existingEntry = smartSummary.find(
+                      (item) => (item.processorIndex ?? 1) === clampedTargetProcIndex && item.portNumber === clampedTargetPort,
+                    )
+                    const usedPx = existingEntry?.pixels ?? 0
+                    const usedPanels = existingEntry?.panelCount ?? 0
+                    const utilPct = portCap > 0 ? Math.round((usedPx / portCap) * 100) : 0
+                    const freePx = Math.max(0, portCap - usedPx)
+                    const estFreePanels = portSelectionCapacity.singlePanelPixels > 0 ? Math.floor(freePx / portSelectionCapacity.singlePanelPixels) : 0
+                    return (
+                      <div className="canvas-port-hud" role="status" aria-label="Live port selection meter" aria-live="polite">
+                        <span>
+                          <strong>{portPrefix}</strong> · {usedPanels} routed ·{' '}
+                          <strong>{usedPx.toLocaleString()}</strong> / {portCap.toLocaleString()} px ({utilPct}%)
+                          {' '}— {freePx.toLocaleString()} px free (~{estFreePanels} panels)
+                        </span>
+                        {activeWarning && <strong className="canvas-port-hud-warn">{activeWarning}</strong>}
+                      </div>
+                    )
+                  }
+                  return undefined
+                })()}
                 actionLabel="Save Wiring Copy"
                 statusSavedText="Saved to Wiring List"
                 sectionAriaLabel="Advanced wiring diagram canvas"
@@ -1486,12 +2131,15 @@ export function PixelMapAdvancedSection({
           </div>
           <div className="pixel-map-plans-grid adv-signal-grid">
             <div className="processor-plan">
-              <p className="app-kicker">Processor capacity check</p>
-              <p className="calculation-note">
-                Active{rigUnits.length > 1 ? ` (P${editedRigUnit.index})` : ''}: <strong>{editedRigUnit.model}</strong> · {editedRigUnit.refreshRateHz} Hz / {editedRigUnit.bitDepth}-bit (Eff. {editedRigUnit.effectivePixelsPerPort.toLocaleString()} px/port) · Confidence: {processorPlan.confidence}
+              <div className="adv-card-title-row">
+                <p className="app-kicker">Processor capacity check</p>
+                <span className={`adv-confidence-pill is-${processorPlan.confidence}`}>Confidence: {processorPlan.confidence}</span>
+              </div>
+              <p className="adv-proc-spec-line">
+                Active{rigUnits.length > 1 ? ` (P${editedRigUnit.index})` : ''}: <strong>{editedRigUnit.model}</strong> · {editedRigUnit.refreshRateHz} Hz / {editedRigUnit.bitDepth}-bit (Eff. {editedRigUnit.effectivePixelsPerPort.toLocaleString()} px/port)
               </p>
               {rigUnits.length > 1 && (
-                <p className="calculation-note">
+                <p className="adv-proc-spec-line">
                   Multi-processor rig ({rigUnits.length} controllers): Combined capacity <strong>{rigTotalEffectiveMaxPx.toLocaleString()} px</strong> across <strong>{rigTotalActivePorts} active ports</strong>.
                 </p>
               )}
@@ -1530,7 +2178,7 @@ export function PixelMapAdvancedSection({
                 <p className="pixel-map-warning" role="alert">{processorLoad.warnings.join(' ')}</p>
               )}
               {processorLoad.notices && processorLoad.notices.length > 0 && (
-                <p className="calculation-note">{processorLoad.notices.join(' ')}</p>
+                <p className="adv-pending-note">{processorLoad.notices.join(' ')}</p>
               )}
               <small>Planning check only · confirm processor model, receiving cards, scan mode, bit depth, and manufacturer limits.</small>
             </div>
@@ -1563,7 +2211,7 @@ export function PixelMapAdvancedSection({
               <small>Planning estimate · confirm physical routing and manufacturer cable limits before installation.</small>
             </div>
           </div>
-          {(engineering.warnings.length > 0 || portAssignment.warnings.length > 0) && (
+          {portAssignment.status !== 'blocked' && (engineering.warnings.length > 0 || portAssignment.warnings.length > 0) && (
             <p className="pixel-map-warning" role="alert">{[...engineering.warnings, ...portAssignment.warnings].join(' ')}</p>
           )}
         </section>
@@ -1592,7 +2240,7 @@ export function PixelMapAdvancedSection({
                   <span>Current<strong>{powerLoad.maximumCurrentA?.toFixed(1)} A</strong></span>
                 </div>
               ) : (
-                <p className="pixel-map-warning" role="alert">{powerLoad.warnings.join(' ')}</p>
+                <p className="adv-pending-note">{powerLoad.warnings.join(' ')}</p>
               )}
               <small>Planning estimate · electrical design requires verified product data and qualified review.</small>
             </div>
@@ -1617,7 +2265,7 @@ export function PixelMapAdvancedSection({
                   <span>Design weight<strong>{supportLoad.designWeightKg.toFixed(1)} kg</strong></span>
                 </div>
               ) : (
-                <p className="pixel-map-warning" role="alert">{supportLoad.warnings.join(' ')}</p>
+                <p className="adv-pending-note">{supportLoad.warnings.join(' ')}</p>
               )}
               <small>Planning estimate · not structural approval; verify with a qualified engineer.</small>
             </div>

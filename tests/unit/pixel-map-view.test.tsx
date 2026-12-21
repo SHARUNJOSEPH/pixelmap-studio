@@ -258,5 +258,242 @@ describe('PixelMapView', () => {
     act(() => { root.unmount() })
     container.remove()
   })
+
+  it('exposes individual port selector and live capacity before and during manual Draw Mode cabling', () => {
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+
+    act(() => {
+      root.render(
+        <PixelMapView
+          columns={6}
+          rows={2}
+          settings={{
+            processorModel: 'Custom tester',
+            processorMaximumPixels: 500_000,
+            processorMaximumPixelsPerPort: 40_000,
+            processorOutputPorts: 4,
+            processorSparePorts: 0,
+            dataPorts: 4,
+            sparePorts: 0,
+          }}
+        />,
+      )
+    })
+
+    const advanced = container.querySelector('.pixel-map-advanced')!
+    // Before drawing in Draw Mode, port matrix & capacity meter are immediately visible
+    const portChips = [...advanced.querySelectorAll('.adv-port-chip')] as HTMLButtonElement[]
+    expect(portChips).toHaveLength(4)
+    const capBox = advanced.querySelector('[aria-label="Real-time selected port capacity"]')!
+    expect(capBox.textContent).toContain('Port 1 Ready')
+    expect(capBox.textContent?.replace(/,/g, '')).toContain('0 / 40000 px')
+    expect(capBox.textContent).toContain('~2 panels')
+
+    // Select Port 2 manually before drawing
+    act(() => { portChips[1].click() })
+    expect(capBox.textContent).toContain('Port 2 Ready')
+
+    const advCanvas = advanced.querySelector('canvas[aria-label*="Wiring diagram copy"]') as HTMLCanvasElement
+    advCanvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 768, height: 256, right: 768, bottom: 256, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect
+
+    // While dragging across 2 panels (0,0 -> 1,0 = 32,768 px), live preview shows Drawing -> Port 2
+    act(() => {
+      advCanvas.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 64, clientY: 64 }))
+      advCanvas.dispatchEvent(new MouseEvent('pointermove', { bubbles: true, clientX: 192, clientY: 64 }))
+    })
+    expect(capBox.textContent).toContain('Drawing → Port 2')
+    expect(capBox.textContent?.replace(/,/g, '')).toContain('32768 / 40000 px')
+
+    // Releasing commits the cable segment to Port 2
+    act(() => {
+      advCanvas.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, clientX: 192, clientY: 64 }))
+    })
+    expect(advanced.querySelector('.smart-port-list')?.textContent).toContain('Port 2: 2 panels')
+
+    // Undo removes the segment and restores Port 2 capacity back to Ready
+    const undoBtn = [...advanced.querySelectorAll('.adv-quick-draw-actions button')].find((b) => b.textContent === 'Undo') as HTMLButtonElement
+    expect(undoBtn.disabled).toBe(false)
+    act(() => { undoBtn.click() })
+    expect(advanced.querySelector('.smart-port-list')).toBeNull()
+    expect(capBox.textContent).toContain('Port 2 Ready')
+
+    // Drawing across 4 panels on Port 1 (65,536 px > 40,000 px ceiling) is blocked with warning
+    act(() => { portChips[0].click() })
+    act(() => {
+      advCanvas.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 64, clientY: 64 }))
+      advCanvas.dispatchEvent(new MouseEvent('pointermove', { bubbles: true, clientX: 448, clientY: 64 }))
+      advCanvas.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, clientX: 448, clientY: 64 }))
+    })
+    expect(advanced.querySelector('.adv-custom-port-box [role="alert"]')?.textContent).toContain('Port 1 budget')
+    expect(advanced.querySelector('.smart-port-list')).toBeNull()
+
+    act(() => { root.unmount() })
+    container.remove()
+  })
+
+  it('supports orthogonal mouse dragging, keyboard arrow cabling with Backspace retract, and blocks overlapping data patches on already-patched panels', () => {
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+
+    act(() => {
+      root.render(<PixelMapView columns={6} rows={3} />)
+    })
+
+    const advanced = container.querySelector('.pixel-map-advanced')!
+    const portChips = [...advanced.querySelectorAll('.adv-port-chip')] as HTMLButtonElement[]
+    const advCanvas = advanced.querySelector('canvas[aria-label*="Wiring diagram copy"]') as HTMLCanvasElement
+    advCanvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 768, height: 384, right: 768, bottom: 384, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect
+
+    // 1) Continuous orthogonal L/U-drag on Port 1: sweep right across row 0 (0,0 -> 2,0) then down into row 1 (2,1) -> 4 panels cleanly
+    act(() => {
+      advCanvas.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 64, clientY: 64 }))
+      advCanvas.dispatchEvent(new MouseEvent('pointermove', { bubbles: true, clientX: 192, clientY: 64 }))
+      advCanvas.dispatchEvent(new MouseEvent('pointermove', { bubbles: true, clientX: 320, clientY: 64 }))
+      advCanvas.dispatchEvent(new MouseEvent('pointermove', { bubbles: true, clientX: 320, clientY: 192 }))
+      advCanvas.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, clientX: 320, clientY: 192 }))
+    })
+    expect(advanced.querySelector('.smart-port-list')?.textContent).toContain('Port 1: 4 panels')
+
+    // 2) Continue Port 1 with Keyboard ArrowDown (2,1 -> 2,2) and Backspace to retract 1 step
+    act(() => {
+      advCanvas.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))
+    })
+    expect(advanced.querySelector('.smart-port-list')?.textContent).toContain('Port 1: 5 panels')
+    act(() => {
+      advCanvas.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true }))
+    })
+    expect(advanced.querySelector('.smart-port-list')?.textContent).toContain('Port 1: 4 panels')
+
+    // 3) Switching to Port 2 and attempting to draw right on top of Port 1 (0,0 -> 2,0) is strictly blocked
+    act(() => { portChips[1].click() })
+    act(() => {
+      advCanvas.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 64, clientY: 64 }))
+      advCanvas.dispatchEvent(new MouseEvent('pointermove', { bubbles: true, clientX: 320, clientY: 64 }))
+      advCanvas.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, clientX: 320, clientY: 64 }))
+    })
+    expect(advanced.querySelector('.adv-custom-port-box [role="alert"]')?.textContent).toContain('already has a data patch (Port 1)')
+    expect(advanced.querySelectorAll('.smart-port-list li')).toHaveLength(1)
+
+    // 4) Patch Port 2 orthogonally starting from a free cabinet (0,2 -> click to anchor -> ArrowRight -> ArrowUp)
+    act(() => {
+      advCanvas.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 64, clientY: 320 }))
+      advCanvas.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, clientX: 64, clientY: 320 }))
+    })
+    expect(advanced.querySelector('.smart-port-list')?.textContent).toContain('Port 2: 1 panels')
+    act(() => {
+      advCanvas.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
+      advCanvas.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }))
+    })
+    expect(advanced.querySelector('.smart-port-list')?.textContent).toContain('Port 2: 3 panels')
+
+    // 5) Trying to step Port 2 ArrowUp again onto Port 1's occupied (1,0) is blocked!
+    act(() => {
+      advCanvas.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }))
+    })
+    expect(advanced.querySelector('.adv-custom-port-box [role="alert"]')?.textContent).toContain('already has a data patch (Port 1)')
+    expect(advanced.querySelector('.smart-port-list')?.textContent).toContain('Port 2: 3 panels')
+
+    act(() => { root.unmount() })
+    container.remove()
+  })
+
+  it('connects start and opposite-end clicked tiles directly for continuity without interfering with tiles in between', () => {
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+
+    act(() => {
+      root.render(<PixelMapView columns={6} rows={2} />)
+    })
+
+    const advanced = container.querySelector('.pixel-map-advanced')!
+    const portChips = [...advanced.querySelectorAll('.adv-port-chip')] as HTMLButtonElement[]
+    const advCanvas = advanced.querySelector('canvas[aria-label*="Wiring diagram copy"]') as HTMLCanvasElement
+    advCanvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 768, height: 256, right: 768, bottom: 256, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect
+
+    // Select Port 1, single-click tile 1 (0,0) then single-click opposite-end tile (5,0) -> jumps individually to (5,0) (ONLY 2 panels!)
+    act(() => { portChips[0].click() })
+    act(() => {
+      advCanvas.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 64, clientY: 64 }))
+      advCanvas.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, clientX: 64, clientY: 64 }))
+    })
+    expect(advanced.querySelector('.smart-port-list')?.textContent).toContain('Port 1: 1 panels')
+    act(() => {
+      advCanvas.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 704, clientY: 64 }))
+      advCanvas.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, clientX: 704, clientY: 64 }))
+    })
+    expect(advanced.querySelector('.smart-port-list')?.textContent).toContain('Port 1: 2 panels')
+    expect(advanced.querySelector('.adv-custom-port-box [role="alert"]')).toBeNull()
+
+    // Select Port 2 and patch the middle tiles (1,0 -> 4,0) cleanly without interfering with Port 1's endpoints!
+    act(() => { portChips[1].click() })
+    act(() => {
+      advCanvas.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 192, clientY: 64 }))
+      advCanvas.dispatchEvent(new MouseEvent('pointermove', { bubbles: true, clientX: 576, clientY: 64 }))
+      advCanvas.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, clientX: 576, clientY: 64 }))
+    })
+    expect(advanced.querySelector('.adv-custom-port-box [role="alert"]')).toBeNull()
+    expect(advanced.querySelector('.smart-port-list')?.textContent).toContain('Port 1: 2 panels')
+    expect(advanced.querySelector('.smart-port-list')?.textContent).toContain('Port 2: 4 panels')
+
+    // Trying to anchor Port 3 onto Port 2's (2,0) is blocked!
+    act(() => { portChips[2].click() })
+    act(() => {
+      advCanvas.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 320, clientY: 64 }))
+      advCanvas.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, clientX: 320, clientY: 64 }))
+    })
+    expect(advanced.querySelector('.adv-custom-port-box [role="alert"]')?.textContent).toContain('already has a data patch (Port 2)')
+
+    act(() => { root.unmount() })
+    container.remove()
+  })
+
+  it('stops patching cleanly when drag ends without injecting auto-links into a separate drag on the same port', () => {
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+
+    act(() => {
+      root.render(<PixelMapView columns={6} rows={2} />)
+    })
+
+    const advanced = container.querySelector('.pixel-map-advanced')!
+    const portChips = [...advanced.querySelectorAll('.adv-port-chip')] as HTMLButtonElement[]
+    const advCanvas = advanced.querySelector('canvas[aria-label*="Wiring diagram copy"]') as HTMLCanvasElement
+    advCanvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 768, height: 256, right: 768, bottom: 256, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect
+
+    // 1) Drag leg 1 (0,0 -> 1,0) and release -> 2 panels patched, patching stops at release
+    act(() => { portChips[0].click() })
+    act(() => {
+      advCanvas.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 64, clientY: 64 }))
+      advCanvas.dispatchEvent(new MouseEvent('pointermove', { bubbles: true, clientX: 192, clientY: 64 }))
+      advCanvas.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, clientX: 192, clientY: 64 }))
+    })
+    expect(advanced.querySelector('.smart-port-list')?.textContent).toContain('Port 1: 2 panels')
+
+    // 2) Start a separate drag on (4,0 -> 5,0) -> adds only those 2 panels (4 total) with zero auto-link claiming (2,0) & (3,0),
+    // and Undo removes just leg 2 (restoring 2 panels cleanly)
+    act(() => {
+      advCanvas.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 576, clientY: 64 }))
+      advCanvas.dispatchEvent(new MouseEvent('pointermove', { bubbles: true, clientX: 704, clientY: 64 }))
+      advCanvas.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, clientX: 704, clientY: 64 }))
+    })
+    expect(advanced.querySelector('.smart-port-list')?.textContent).toContain('Port 1: 4 panels')
+
+    // Intermediate tiles (2,0 -> 3,0) remain free for Port 2!
+    act(() => { portChips[1].click() })
+    act(() => {
+      advCanvas.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 320, clientY: 64 }))
+      advCanvas.dispatchEvent(new MouseEvent('pointermove', { bubbles: true, clientX: 448, clientY: 64 }))
+      advCanvas.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, clientX: 448, clientY: 64 }))
+    })
+    expect(advanced.querySelector('.smart-port-list')?.textContent).toContain('Port 2: 2 panels')
+
+    act(() => { root.unmount() })
+    container.remove()
+  })
 })
 

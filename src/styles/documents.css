@@ -1,0 +1,1119 @@
+/* Structured Document Session Studio & CAD Drawing Sheet Preview.
+   Scoped to .documents-studio so the rest of the app keeps its own palette. */
+
+main.main-documents {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  width: 100%;
+  max-width: none;
+  min-width: 0;
+  min-height: 0;
+  padding: clamp(12px, 1.6vw, 18px) clamp(14px, 2vw, 24px);
+  background: #0d1318;
+}
+
+.documents-studio {
+  --doc-panel: #151e24;
+  --doc-panel-alt: #1b262e;
+  --doc-well: #0d1419;
+  --doc-line: #283a44;
+  --doc-line-soft: #202f38;
+  --doc-text: #e3edf1;
+  --doc-muted: #93aeb6;
+  --doc-accent: #70d9d0;
+  --doc-accent-ink: #071215;
+
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  min-height: 0;
+  color: var(--doc-text);
+  font: 13px/1.45 "Segoe UI", system-ui, sans-serif;
+}
+
+/* ---- Top bar & toolbar ------------------------------------------------ */
+.doc-topbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+}
+
+.doc-topbar-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.doc-topbar-title h2 {
+  margin: 0;
+  font-size: clamp(18px, 1.7vw, 24px);
+}
+
+.doc-status-pill {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--doc-line);
+  background: var(--doc-panel);
+  color: var(--doc-muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.doc-status-pill.is-saved { color: #7ae5b6; border-color: #275945; }
+.doc-status-pill.is-dirty { color: #f6c46d; border-color: #6b5224; }
+.doc-status-pill.is-error { color: #ff9c90; border-color: #7c352d; }
+
+.doc-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 8px 10px;
+  background: var(--doc-panel);
+  border: 1px solid var(--doc-line);
+  border-radius: 9px;
+}
+
+.doc-toolgroup {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  border: 1px solid var(--doc-line);
+  border-radius: 7px;
+  overflow: hidden;
+  background: var(--doc-well);
+}
+
+.doc-toolgroup-label {
+  padding: 0 9px;
+  color: var(--doc-muted);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.doc-toolgroup button,
+.doc-toolgroup select {
+  appearance: none;
+  padding: 6px 10px;
+  border: 0;
+  border-left: 1px solid var(--doc-line-soft);
+  background: transparent;
+  color: var(--doc-text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.doc-toolgroup button:first-child,
+.doc-toolgroup select:first-child { border-left: 0; }
+
+.doc-toolgroup button:hover:not(:disabled),
+.doc-toolgroup select:hover:not(:disabled) {
+  background: var(--doc-panel-alt);
+}
+
+.doc-toolgroup button[aria-pressed="true"] {
+  background: #214249;
+  color: var(--doc-accent);
+  font-weight: 600;
+}
+
+.doc-toolgroup select option { background: #121b20; color: var(--doc-text); }
+
+.doc-toolbar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.doc-btn {
+  padding: 7px 12px;
+  border: 1px solid var(--doc-line);
+  border-radius: 7px;
+  background: var(--doc-panel-alt);
+  color: var(--doc-text);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.doc-btn:hover:not(:disabled) { border-color: var(--doc-accent); }
+.doc-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+.doc-btn-primary {
+  padding: 7px 14px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--doc-accent);
+  color: var(--doc-accent-ink);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.doc-btn-primary:hover:not(:disabled) { background: #9be8e1; }
+.doc-btn-primary:disabled { opacity: 0.45; cursor: not-allowed; }
+
+.doc-btn-export {
+  padding: 7px 14px;
+  border: 1px solid #2b8b65;
+  border-radius: 7px;
+  background: #198754;
+  color: #f4fff9;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.doc-btn-export:hover:not(:disabled) { background: #1d9d62; }
+.doc-btn-export:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.doc-btn-danger {
+  padding: 5px 9px;
+  border: 1px solid #6c332d;
+  border-radius: 6px;
+  background: #2f1816;
+  color: #ffbeb7;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.doc-btn-small {
+  padding: 4px 8px;
+  border: 1px solid var(--doc-line);
+  border-radius: 5px;
+  background: var(--doc-well);
+  color: var(--doc-text);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.doc-btn-small:hover:not(:disabled) { border-color: var(--doc-accent); color: var(--doc-accent); }
+.doc-btn-small:disabled { opacity: 0.4; cursor: not-allowed; }
+
+/* ---- 3-column studio workspace --------------------------------------- */
+.doc-workspace {
+  --doc-dock-height: clamp(540px, calc(100dvh - 250px), 860px);
+  display: grid;
+  grid-template-columns: minmax(195px, 230px) minmax(265px, 345px) minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+  min-width: 0;
+}
+
+.doc-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  height: var(--doc-dock-height);
+  min-height: 0;
+  overflow-y: auto;
+  padding: 10px;
+  background: var(--doc-panel);
+  border: 1px solid var(--doc-line);
+  border-radius: 9px;
+}
+
+.doc-pane-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 3px;
+  background: var(--doc-well);
+  border: 1px solid var(--doc-line);
+  border-radius: 7px;
+}
+
+.doc-pane-tabs button {
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--doc-muted);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.doc-pane-tabs button[aria-selected="true"] {
+  background: #214249;
+  color: var(--doc-accent);
+}
+
+/* ---- Cards & structured form elements --------------------------------- */
+.doc-card-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.doc-card {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 10px;
+  background: var(--doc-panel-alt);
+  border: 1px solid var(--doc-line-soft);
+  border-radius: 8px;
+}
+
+.doc-card.is-highlighted {
+  border-color: var(--doc-accent);
+  box-shadow: 0 0 0 1px rgba(112, 217, 208, 0.35);
+}
+
+.doc-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.doc-card-head h3 {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--doc-accent);
+}
+
+.doc-field-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.doc-field-grid-1 {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+}
+
+.doc-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.doc-field span {
+  font-size: 11px;
+  color: var(--doc-muted);
+}
+
+.doc-field input[type="text"],
+.doc-field input[type="email"],
+.doc-field input[type="number"],
+.doc-field select,
+.doc-field textarea {
+  width: 100%;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--doc-line);
+  border-radius: 6px;
+  background: var(--doc-well);
+  color: var(--doc-text);
+  font: inherit;
+  font-size: 12px;
+}
+
+.doc-field textarea { resize: vertical; line-height: 1.4; }
+
+.doc-field input:focus,
+.doc-field select:focus,
+.doc-field textarea:focus {
+  outline: 1px solid var(--doc-accent);
+  border-color: var(--doc-accent);
+}
+
+.doc-checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--doc-text);
+  cursor: pointer;
+}
+
+.doc-preset-pills {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.doc-preset-pill {
+  padding: 6px 5px;
+  border: 1px solid var(--doc-line);
+  border-radius: 6px;
+  background: var(--doc-well);
+  color: var(--doc-muted);
+  font-size: 11px;
+  font-weight: 600;
+  text-align: center;
+  cursor: pointer;
+}
+
+.doc-preset-pill[aria-pressed="true"] {
+  border-color: var(--doc-accent);
+  background: #1b3b42;
+  color: var(--doc-accent);
+}
+
+/* ---- Page navigator list ---------------------------------------------- */
+.doc-page-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.doc-page-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 6px;
+  padding: 8px;
+  border: 1px solid var(--doc-line);
+  border-radius: 7px;
+  background: var(--doc-well);
+  cursor: pointer;
+}
+
+.doc-page-item.is-active {
+  border-color: var(--doc-accent);
+  background: #173038;
+}
+
+.doc-page-item.is-hidden { opacity: 0.58; }
+
+.doc-page-item-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  cursor: pointer;
+}
+
+.doc-page-item-kicker {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--doc-accent);
+}
+
+.doc-page-item-title {
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.doc-page-item-controls {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.doc-add-pages-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+}
+
+/* ---- Slot & spec row editors ------------------------------------------ */
+.doc-slot-card {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 8px;
+  background: var(--doc-well);
+  border: 1px solid var(--doc-line);
+  border-radius: 7px;
+}
+
+.doc-slot-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.doc-slot-header strong { font-size: 12px; }
+
+.doc-spec-row-edit {
+  display: grid;
+  grid-template-columns: minmax(90px, 0.9fr) minmax(0, 1.3fr) auto;
+  gap: 5px;
+  align-items: start;
+}
+
+.doc-spec-row-edit input,
+.doc-spec-row-edit textarea {
+  width: 100%;
+  min-width: 0;
+  padding: 5px 7px;
+  border: 1px solid var(--doc-line);
+  border-radius: 5px;
+  background: var(--doc-well);
+  color: var(--doc-text);
+  font: inherit;
+  font-size: 11.5px;
+}
+
+/* ---- Right WYSIWYG preview stage -------------------------------------- */
+.doc-preview-column {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  height: var(--doc-dock-height);
+  min-width: 0;
+  min-height: 0;
+}
+
+.doc-preview-stage {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 14px;
+  background: #10161b;
+  border: 1px solid var(--doc-line);
+  border-radius: 9px;
+}
+
+.doc-sheet-scale-box {
+  position: relative;
+  flex: 0 0 auto;
+}
+
+.doc-sheet-strip {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 6px 8px;
+  background: var(--doc-panel);
+  border: 1px solid var(--doc-line);
+  border-radius: 8px;
+}
+
+.doc-strip-chip {
+  flex: 0 0 auto;
+  padding: 5px 10px;
+  border: 1px solid var(--doc-line);
+  border-radius: 6px;
+  background: var(--doc-well);
+  color: var(--doc-muted);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.doc-strip-chip[aria-current="page"] {
+  border-color: var(--doc-accent);
+  background: #1c3d45;
+  color: var(--doc-text);
+  font-weight: 700;
+}
+
+/* ======================================================================
+   CAD ENGINEERING SHEET (Fixed 1120x792 ISO landscape canvas, scaled cleanly)
+   ====================================================================== */
+.doc-sheet {
+  position: relative;
+  width: 1120px;
+  height: 792px;
+  padding: 15px;
+  overflow: hidden;
+  background: #ffffff;
+  color: #11161c;
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.55);
+  font-family: "Segoe UI", Arial, sans-serif;
+  user-select: none;
+  transform-origin: top left;
+}
+
+.doc-sheet-frame {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 174px;
+  gap: 10px;
+  width: 100%;
+  height: 100%;
+  padding: 10px;
+  overflow: hidden;
+  border: 1.5px solid #96a0aa;
+}
+
+.doc-sheet-main {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.doc-sheet-banner {
+  flex: 0 0 auto;
+  padding: 9px 20px;
+  background: #eceff2;
+  border: 1px solid #96a0aa;
+  text-align: center;
+  cursor: pointer;
+}
+
+.doc-sheet-banner h3 {
+  margin: 0;
+  font-size: 25px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  line-height: 1.15;
+  color: #0b0e12;
+}
+
+.doc-sheet-banner.is-delivery h3 {
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.doc-sheet-body {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 0;
+  overflow: hidden;
+  padding: 6px 8px;
+}
+
+/* ---- Screen / Overview visual grids ----------------------------------- */
+.doc-visuals-area {
+  flex: 1 1 auto;
+  display: grid;
+  gap: 12px;
+  min-height: 0;
+  overflow: hidden;
+  align-content: center;
+  justify-items: center;
+  cursor: pointer;
+}
+
+.doc-visuals-area.preset-single { grid-template-columns: 1fr; }
+.doc-visuals-area.preset-side-by-side { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.doc-visuals-area.preset-stacked { grid-template-columns: 1fr; grid-auto-rows: minmax(0, 1fr); }
+.doc-visuals-area.preset-three-across { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.doc-visuals-area.preset-grid-2x2 { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: minmax(0, 1fr); }
+
+.doc-visuals-area.halign-left { justify-items: start; }
+.doc-visuals-area.halign-right { justify-items: end; }
+.doc-visuals-area.valign-top { align-content: start; }
+.doc-visuals-area.valign-bottom { align-content: end; }
+
+.doc-slot-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  max-height: 100%;
+  align-items: center;
+  justify-items: center;
+}
+
+.doc-slot-pair.has-cutout {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.doc-slot-figure {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.doc-slot-figure img,
+.doc-slot-figure svg {
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  display: block;
+}
+
+.doc-cutout-box {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  padding: 10px;
+  background: #000000;
+}
+
+.doc-cutout-box img,
+.doc-cutout-box svg {
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  display: block;
+}
+
+.doc-slot-empty {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  min-height: 140px;
+  height: 100%;
+  border: 1.5px dashed #b4bec8;
+  color: #5f6d79;
+  font-size: 13px;
+  text-align: center;
+  padding: 12px;
+}
+
+/* ---- Bottom-left screen spec box -------------------------------------- */
+.doc-spec-box {
+  flex: 0 0 auto;
+  width: fit-content;
+  min-width: 390px;
+  max-width: 560px;
+  padding: 10px 16px;
+  background: #e7eaed;
+  border: 1px solid #9aa4ae;
+  cursor: pointer;
+}
+
+.doc-spec-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  line-height: 1.38;
+}
+
+.doc-spec-table th {
+  text-align: left;
+  font-weight: 500;
+  padding: 2px 12px 2px 0;
+  white-space: nowrap;
+  color: #101419;
+}
+
+.doc-spec-table td.doc-spec-colon {
+  padding: 2px 8px 2px 0;
+  color: #101419;
+}
+
+.doc-spec-table td.doc-spec-val {
+  font-weight: 600;
+  padding: 2px 0;
+  color: #0b0e12;
+}
+
+/* ---- Bottom CAD engineering dock (Signal + Electrical on wiring sheets) */
+.doc-bottom-engineering-dock {
+  flex: 0 0 auto;
+  display: grid;
+  grid-template-columns: minmax(0, 0.84fr) minmax(0, 1.16fr);
+  gap: 8px;
+  align-items: stretch;
+}
+
+.doc-eng-left-col,
+.doc-eng-right-col {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.doc-spec-box.is-compact {
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+  padding: 6px 10px;
+}
+
+.doc-spec-box.is-compact .doc-spec-table {
+  font-size: 9.5px;
+  line-height: 1.24;
+}
+
+.doc-spec-box.is-compact .doc-spec-table th,
+.doc-spec-box.is-compact .doc-spec-table td.doc-spec-colon,
+.doc-spec-box.is-compact .doc-spec-table td.doc-spec-val {
+  padding-top: 1px;
+  padding-bottom: 1px;
+}
+
+.doc-eng-card {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 8px;
+  background: #f1f4f7;
+  border: 1px solid #8f9ba6;
+  color: #101419;
+  font-size: 8.5px;
+  line-height: 1.24;
+  cursor: pointer;
+}
+
+.doc-eng-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding-bottom: 3px;
+  border-bottom: 1px solid #adb7c0;
+  font-size: 8.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: #0b2236;
+}
+
+.doc-eng-badge {
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: #dce8ee;
+  border: 1px solid #96aebc;
+  font-size: 7.5px;
+  text-transform: none;
+}
+
+.doc-eng-subblock {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: 2px;
+  border-top: 1px solid #d5dde4;
+}
+
+.doc-eng-subblock:first-of-type {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.doc-eng-subtitle {
+  font-size: 7.8px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: #294154;
+}
+
+.doc-eng-line {
+  color: #101419;
+}
+
+.doc-eng-hint {
+  color: #364552;
+  font-size: 7.8px;
+}
+
+.doc-eng-warn {
+  color: #9e3d0a;
+  font-size: 7.8px;
+  font-weight: 600;
+}
+
+.doc-eng-footnote {
+  color: #4f5f6d;
+  font-size: 7.2px;
+}
+
+.doc-eng-kv-grid {
+  display: grid;
+  gap: 3px;
+}
+
+.doc-eng-kv-grid.is-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.doc-eng-kv-grid.is-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.doc-eng-kv-grid.is-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+.doc-eng-kv-grid > span {
+  display: flex;
+  flex-direction: column;
+  padding: 2px 4px;
+  background: #ffffff;
+  border: 1px solid #cbd4dc;
+}
+
+.doc-eng-kv-grid small {
+  font-size: 6.8px;
+  color: #526270;
+  line-height: 1.1;
+}
+
+.doc-eng-kv-grid strong {
+  font-size: 8.2px;
+  color: #0b0e12;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+/* ---- Media server delivery spec page ---------------------------------- */
+.doc-delivery-wrap {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 10px;
+  min-height: 0;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.doc-delivery-box {
+  padding: 16px 22px;
+  background: #e7eaed;
+  border: 1px solid #5f748c;
+}
+
+.doc-delivery-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  line-height: 1.38;
+}
+
+.doc-delivery-table th {
+  width: 220px;
+  text-align: left;
+  vertical-align: top;
+  font-weight: 500;
+  padding: 2.5px 10px 2.5px 0;
+  color: #101419;
+}
+
+.doc-delivery-table td.doc-spec-colon {
+  width: 18px;
+  vertical-align: top;
+  padding: 2.5px 6px 2.5px 0;
+}
+
+.doc-delivery-table td.doc-delivery-val {
+  vertical-align: top;
+  white-space: pre-wrap;
+  word-break: break-word;
+  padding: 2.5px 0;
+  color: #101419;
+}
+
+.doc-delivery-validation {
+  margin: 2px 0;
+  text-align: center;
+  font-size: 11px;
+  font-weight: 600;
+  color: #b42318;
+}
+
+.doc-delivery-validation span {
+  color: #1d4ed8;
+  text-decoration: underline;
+}
+
+.doc-delivery-warnings {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  text-align: center;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #d96b14;
+}
+
+/* ---- Engineering notes sheet ------------------------------------------ */
+.doc-notes-sheet {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 12px;
+  min-height: 0;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.doc-notes-block {
+  padding: 14px 18px;
+  background: #f2f4f7;
+  border: 1px solid #aeb7c0;
+}
+
+.doc-notes-block h4 {
+  margin: 0 0 6px;
+  font-size: 13px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #1f2d38;
+}
+
+.doc-notes-block p {
+  margin: 0;
+  white-space: pre-wrap;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #172029;
+}
+
+/* ---- Right-hand CAD Title Block --------------------------------------- */
+.doc-title-block {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid #8c959f;
+  background: #ffffff;
+  color: #11161c;
+  font-size: 7.5px;
+  line-height: 1.24;
+  cursor: pointer;
+}
+
+.doc-tb-legal {
+  padding: 6px 8px;
+  border-bottom: 1px solid #8c959f;
+  text-align: center;
+  font-size: 6.1px;
+  line-height: 1.22;
+}
+
+.doc-tb-legal strong {
+  display: block;
+  margin-top: 3px;
+  font-weight: 700;
+}
+
+.doc-tb-legal strong:first-child { margin-top: 0; }
+
+.doc-tb-brand {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-height: 0;
+  padding: 8px 6px;
+  border-bottom: 1px solid #8c959f;
+  text-align: center;
+}
+
+.doc-tb-brand img {
+  max-width: 82%;
+  max-height: 44px;
+  object-fit: contain;
+}
+
+.doc-tb-company {
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.doc-tb-subtitle {
+  font-size: 6.5px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+}
+
+.doc-tb-address {
+  margin-top: 3px;
+  font-size: 5.8px;
+  line-height: 1.25;
+  color: #242b33;
+}
+
+.doc-tb-rows {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.doc-tb-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 4px;
+  align-items: baseline;
+  padding: 4px 6px;
+  border-bottom: 1px solid #8c959f;
+  min-height: 0;
+}
+
+.doc-tb-row:last-child { border-bottom: 0; }
+
+.doc-tb-row.is-split {
+  grid-template-columns: 1fr 1fr;
+  padding: 0;
+}
+
+.doc-tb-cell {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 3px;
+  align-items: baseline;
+  padding: 4px 5px;
+  min-width: 0;
+}
+
+.doc-tb-cell:first-child { border-right: 1px solid #8c959f; }
+
+.doc-tb-k {
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.doc-tb-v {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+
+/* ---- Responsive collapse for narrow screens --------------------------- */
+@media (max-width: 900px) {
+  .doc-workspace {
+    --doc-dock-height: auto;
+    grid-template-columns: minmax(210px, 260px) minmax(0, 1fr);
+  }
+  .doc-pane { height: auto; max-height: 520px; }
+  .doc-preview-column { grid-column: 1 / -1; height: auto; }
+}
+
+@media (max-width: 780px) {
+  .doc-workspace { grid-template-columns: minmax(0, 1fr); }
+  .doc-pane { max-height: none; }
+  .doc-field-grid { grid-template-columns: 1fr; }
+}
